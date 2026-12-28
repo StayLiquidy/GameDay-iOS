@@ -350,8 +350,8 @@ final class GameBrowserTests: XCTestCase {
             "Favorites",
             "Live Now",
             "Starting Soon",
-            "Sun 1:00 PM · 6 games",
-            "Sun 4:25 PM · 1 game",
+            "Today 1:00 PM · 6 games",
+            "Today 4:25 PM · 1 game",
             "Finished"
         ])
         XCTAssertEqual(sections.map(\.id).count, Set(sections.map(\.id)).count)
@@ -375,7 +375,7 @@ final class GameBrowserTests: XCTestCase {
             now: now,
             calendar: calendar
         )
-        XCTAssertEqual(sections.map(\.title), ["Starting Soon", "Sun 12:00 PM · 1 game"])
+        XCTAssertEqual(sections.map(\.title), ["Starting Soon", "Today 12:00 PM · 1 game"])
         XCTAssertEqual(sections[0].events.map(\.id), ["exact"])
         XCTAssertEqual(sections[1].events.map(\.id), ["after"])
         XCTAssertTrue(GameSections.build(events: [], favorites: [], matches: [:], now: now, calendar: calendar).isEmpty)
@@ -528,7 +528,7 @@ final class GameBrowserTests: XCTestCase {
             now: now,
             calendar: calendar
         )
-        let kickoffSection = sections.first { $0.title == "Sun 1:00 PM · 5 games" }
+        let kickoffSection = sections.first { $0.title == "Today 1:00 PM · 5 games" }
         XCTAssertEqual(kickoffSection?.events.map(\.id), ["nfl", "ncaaf", "nba", "nhl", "ncaab"])
         let finished = sections.last
         XCTAssertEqual(finished?.title, "Finished")
@@ -544,8 +544,39 @@ final class GameBrowserTests: XCTestCase {
         let sections1 = GameSections.build(events: first, favorites: [], matches: [:], now: now, calendar: calendar)
         let sections2 = GameSections.build(events: second, favorites: [], matches: [:], now: now, calendar: calendar)
         XCTAssertEqual(sections1.first?.id, sections2.first?.id)
-        XCTAssertEqual(sections1.first?.title, "Sun 1:00 PM · 6 games")
-        XCTAssertEqual(sections2.first?.title, "Sun 1:00 PM · 5 games")
+        XCTAssertEqual(sections1.first?.title, "Today 1:00 PM · 6 games")
+        XCTAssertEqual(sections2.first?.title, "Today 1:00 PM · 5 games")
+    }
+
+    func testKickoffTitlesUseTodayTomorrowWeekdayAndDate() {
+        let calendar = newYorkCalendar()
+        let now = utcDate(2026, 12, 27, 14, 0) // Sun Dec 27, 9:00 AM in New York
+        func local(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
+        }
+        let events = [
+            makeGame(id: "today-1", title: "Today A", start: local(2026, 12, 27, 13, 0)),
+            makeGame(id: "today-2", title: "Today B", start: local(2026, 12, 27, 13, 0)),
+            makeGame(id: "tomorrow", title: "Tomorrow", start: local(2026, 12, 28, 13, 0)),
+            makeGame(id: "two-days", title: "Two Days", start: local(2026, 12, 29, 19, 0)),
+            makeGame(id: "six-days", title: "Six Days", start: local(2027, 1, 2, 13, 0)),
+            makeGame(id: "seven-days", title: "Seven Days", start: local(2027, 1, 3, 13, 0)),
+            makeGame(id: "eight-1", title: "Eight A", start: local(2027, 1, 4, 19, 0)),
+            makeGame(id: "eight-2", title: "Eight B", start: local(2027, 1, 4, 19, 0)),
+            makeGame(id: "eight-3", title: "Eight C", start: local(2027, 1, 4, 19, 0))
+        ]
+        let sections = GameSections.build(events: events, favorites: [], matches: [:], now: now, calendar: calendar)
+        XCTAssertEqual(sections.map(\.title), [
+            "Today 1:00 PM · 2 games",
+            "Tomorrow 1:00 PM · 1 game",
+            "Tue 7:00 PM · 1 game",
+            "Sat 1:00 PM · 1 game",
+            "Sun Jan 3, 1:00 PM · 1 game",
+            "Mon Jan 4, 7:00 PM · 3 games"
+        ])
+        XCTAssertEqual(sections[0].id, "kickoff-2026-12-27-13-00")
+        XCTAssertEqual(sections[5].id, "kickoff-2027-01-04-19-00")
+        XCTAssertEqual(sections.map(\.id).count, Set(sections.map(\.id)).count)
     }
 
     func testSectionBuildHandles900EventsQuickly() {
