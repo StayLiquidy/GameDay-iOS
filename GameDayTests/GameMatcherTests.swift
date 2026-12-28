@@ -1136,4 +1136,464 @@ final class GameMatcherTests: XCTestCase {
         XCTAssertTrue(espnu.contains("US| ESPN U HD (S)"))
         XCTAssertTrue(espnu.contains("US| ESPNU HD"))
     }
+
+    // MARK: - Women's events and college basketball
+
+    func testWomensLabelsNeverMatchMensEvents() {
+        let added = utc(2026, 12, 27, 18, 0)
+        let start = utc(2026, 12, 28, 23, 0)
+        let syracuse = team("Syracuse Orange", "Syracuse", "SYR")
+        let duke = team("Duke Blue Devils", "Duke", "DUKE")
+        let mensGame = event(
+            id: "cuse-duke",
+            title: "Syracuse Orange at Duke Blue Devils",
+            sport: .ncaab,
+            league: "College Basketball",
+            start: start,
+            teams: [syracuse, duke],
+            broadcasts: []
+        )
+
+        let womensBasketball = matchChannel(
+            id: 93_001,
+            name: "D+ DK 03|  NCAA Women's Basketball - Syracuse vs. #15 Duke (2026-12-28 23:00:00)",
+            category: "|US| Sports",
+            added: added
+        )
+        let index = ChannelMatchIndex(channels: [womensBasketball], programmes: [:], now: added)
+        XCTAssertTrue(index.feeds(for: mensGame, among: [mensGame], preferredCountries: ["US"]).isEmpty)
+
+        let norfolk = team("Norfolk State Spartans", "Norfolk State", "NORF")
+        let highPoint = team("High Point Panthers", "High Point", "HPU")
+        let norfolkStart = utc(2026, 12, 23, 12, 0)
+        let norfolkGame = event(
+            id: "norfolk-high-point",
+            title: "Norfolk State Spartans at High Point Panthers",
+            sport: .ncaab,
+            league: "College Basketball",
+            start: norfolkStart,
+            teams: [norfolk, highPoint],
+            broadcasts: []
+        )
+        let ncaawLabel = matchChannel(
+            id: 93_002,
+            name: "NCAAW: Norfolk State vs High Point @ Dec 23 12:00 PM :NCAAB W  03",
+            category: "|US| Sports",
+            added: utc(2026, 12, 22, 12, 0)
+        )
+        let slotOnlyWLabel = matchChannel(
+            id: 93_003,
+            name: "Norfolk State vs High Point @ Dec 23 12:00 PM :NCAAB W 03",
+            category: "|US| Sports",
+            added: utc(2026, 12, 22, 12, 0)
+        )
+        let ncaawIndex = ChannelMatchIndex(channels: [ncaawLabel, slotOnlyWLabel], programmes: [:], now: utc(2026, 12, 22, 12, 0))
+        XCTAssertTrue(ncaawIndex.feeds(for: norfolkGame, among: [norfolkGame], preferredCountries: ["US"]).isEmpty)
+
+        let wnbaLabel = matchChannel(
+            id: 93_004,
+            name: "WNBA 03 :",
+            category: "|US| Sports",
+            added: added
+        )
+        let wnbaIndex = ChannelMatchIndex(channels: [wnbaLabel], programmes: [:], now: added)
+        XCTAssertTrue(wnbaIndex.feeds(for: mensGame, among: [mensGame], preferredCountries: ["US"]).isEmpty)
+
+        let wParenLabel = matchChannel(
+            id: 93_005,
+            name: "NCAAB: Syracuse vs. #15 Duke @ Dec 28 7:00 PM (W)",
+            category: "|US| Sports",
+            added: added
+        )
+        let nbaTeams = [
+            team("New York Knicks", "Knicks", "NY"),
+            team("Boston Celtics", "Celtics", "BOS")
+        ]
+        let nbaGame = event(
+            id: "knicks-celtics",
+            title: "New York Knicks at Boston Celtics",
+            sport: .nba,
+            league: "NBA",
+            start: utc(2026, 12, 28, 19, 0),
+            teams: nbaTeams,
+            broadcasts: []
+        )
+        let nflTeams = [
+            team("New York Giants", "Giants", "NYG"),
+            team("Detroit Lions", "Lions", "DET")
+        ]
+        let nflGame = event(
+            id: "giants-lions-w",
+            title: "New York Giants at Detroit Lions",
+            sport: .nfl,
+            league: "NFL",
+            start: utc(2026, 12, 28, 19, 0),
+            teams: nflTeams,
+            broadcasts: []
+        )
+        let wParenChannel = matchChannel(
+            id: 93_006,
+            name: "NFL: Giants vs. Lions @ Dec 28 7:00 PM (W)",
+            category: "|US| Sports",
+            added: added
+        )
+        let wParenIndex = ChannelMatchIndex(channels: [wParenLabel, wParenChannel], programmes: [:], now: added)
+        XCTAssertTrue(wParenIndex.feeds(for: mensGame, among: [mensGame], preferredCountries: ["US"]).isEmpty)
+        XCTAssertTrue(wParenIndex.feeds(for: nbaGame, among: [nbaGame], preferredCountries: ["US"]).isEmpty)
+        XCTAssertTrue(wParenIndex.feeds(for: nflGame, among: [nflGame], preferredCountries: ["US"]).isEmpty)
+
+        let guideChannel = matchChannel(id: 93_007, name: "US Sports 1", category: "|US| Sports", added: added)
+        let womensProgramme = GuideProgramme(
+            channelID: "guide",
+            start: start.addingTimeInterval(-600),
+            stop: start.addingTimeInterval(3600),
+            title: "NCAA Women's Basketball: Syracuse vs Duke",
+            subtitle: nil,
+            description: nil,
+            iconURL: nil
+        )
+        let guideIndex = ChannelMatchIndex(
+            channels: [guideChannel],
+            programmes: [guideChannel.channel.id: [womensProgramme]],
+            now: added
+        )
+        XCTAssertTrue(guideIndex.feeds(for: mensGame, among: [mensGame], preferredCountries: ["US"]).isEmpty)
+    }
+
+    func testOrdinaryChannelWithParenWIsUnaffected() {
+        let added = utc(2026, 12, 27, 18, 0)
+        let start = utc(2026, 12, 28, 23, 0)
+        let syracuse = team("Syracuse Orange", "Syracuse", "SYR")
+        let duke = team("Duke Blue Devils", "Duke", "DUKE")
+        let mensGame = event(
+            id: "cuse-duke-ordinary",
+            title: "Syracuse Orange at Duke Blue Devils",
+            sport: .ncaab,
+            league: "College Basketball",
+            start: start,
+            teams: [syracuse, duke],
+            broadcasts: []
+        )
+        let channel = matchChannel(
+            id: 93_010,
+            name: "CA: CRAVE 3 FHD (W)",
+            category: "|CA| Sports",
+            added: added
+        )
+        let programme = GuideProgramme(
+            channelID: "guide",
+            start: start.addingTimeInterval(-600),
+            stop: start.addingTimeInterval(3600),
+            title: "Syracuse Orange vs Duke Blue Devils",
+            subtitle: nil,
+            description: nil,
+            iconURL: nil
+        )
+        let index = ChannelMatchIndex(
+            channels: [channel],
+            programmes: [channel.channel.id: [programme]],
+            now: added
+        )
+        let feeds = index.feeds(for: mensGame, among: [mensGame], preferredCountries: ["US"])
+        XCTAssertEqual(feeds.first { $0.channel.id == channel.channel.id }?.tier, .confirmed)
+    }
+
+    func testRealMensCollegeBasketballLabelsMatch() {
+        let added = utc(2026, 12, 28, 12, 0)
+        let cincinnati = team("Cincinnati Bearcats", "Cincinnati", "CIN")
+        let kansas = team("Kansas Jayhawks", "Kansas", "KU")
+        let cincinnatiGame = event(
+            id: "cincinnati-kansas",
+            title: "Cincinnati Bearcats at Kansas Jayhawks",
+            sport: .ncaab,
+            league: "College Basketball",
+            start: utc(2026, 12, 28, 18, 0),
+            teams: [cincinnati, kansas],
+            broadcasts: []
+        )
+        let label = matchChannel(
+            id: 93_020,
+            name: "NCAAB 1 Cincinnati at Kansas 1PM",
+            category: "|US| Sports",
+            added: added
+        )
+        let index = ChannelMatchIndex(channels: [label], programmes: [:], now: added)
+        let feeds = index.feeds(for: cincinnatiGame, among: [cincinnatiGame], preferredCountries: ["US"])
+        XCTAssertEqual(feeds.first { $0.channel.id == label.channel.id }?.tier, .confirmed)
+
+        let syracuse = team("Syracuse Orange", "Syracuse", "SYR")
+        let floridaState = team("Florida State Seminoles", "Florida State", "FSU")
+        let syracuseStart = utc(2026, 12, 29, 23, 0)
+        let syracuseGame = event(
+            id: "syracuse-florida-state",
+            title: "Syracuse Orange at Florida State Seminoles",
+            sport: .ncaab,
+            league: "College Basketball",
+            start: syracuseStart,
+            teams: [syracuse, floridaState],
+            broadcasts: []
+        )
+        let mensLabel = matchChannel(
+            id: 93_021,
+            name: "D+ DK 11|  NCAA Men's Basketball - Syracuse vs. Florida State (2026-12-29 23:00:00)",
+            category: "|US| Sports",
+            added: added
+        )
+        let mensIndex = ChannelMatchIndex(channels: [mensLabel], programmes: [:], now: added)
+        let mensFeeds = mensIndex.feeds(for: syracuseGame, among: [syracuseGame], preferredCountries: ["US"])
+        XCTAssertEqual(mensFeeds.first { $0.channel.id == mensLabel.channel.id }?.tier, .confirmed)
+    }
+
+    func testBareBasketballIsAmbiguousButExplicitNBARejectsNCAAB() {
+        let added = utc(2026, 12, 28, 12, 0)
+        let start = utc(2026, 12, 28, 18, 0)
+        let cincinnati = team("Cincinnati Bearcats", "Cincinnati", "CIN")
+        let kansas = team("Kansas Jayhawks", "Kansas", "KU")
+        let ncaabGame = event(
+            id: "bare-basketball-ncaab",
+            title: "Cincinnati Bearcats at Kansas Jayhawks",
+            sport: .ncaab,
+            league: "College Basketball",
+            start: start,
+            teams: [cincinnati, kansas],
+            broadcasts: []
+        )
+        let nbaGame = event(
+            id: "bare-basketball-nba",
+            title: "Cincinnati Bearcats at Kansas Jayhawks",
+            sport: .nba,
+            league: "NBA",
+            start: start,
+            teams: [cincinnati, kansas],
+            broadcasts: []
+        )
+        let bare = matchChannel(
+            id: 93_030,
+            name: "Basketball: Cincinnati at Kansas @ Dec 28 1:00 PM",
+            category: "|US| Sports",
+            added: added
+        )
+        let nbaOnly = matchChannel(
+            id: 93_031,
+            name: "NBA Basketball: Cincinnati at Kansas @ Dec 28 1:00 PM",
+            category: "|US| Sports",
+            added: added
+        )
+        let index = ChannelMatchIndex(channels: [bare, nbaOnly], programmes: [:], now: added)
+        let ncaabFeeds = index.feeds(for: ncaabGame, among: [ncaabGame], preferredCountries: ["US"])
+        XCTAssertEqual(ncaabFeeds.first { $0.channel.id == bare.channel.id }?.tier, .confirmed)
+        XCTAssertNil(ncaabFeeds.first { $0.channel.id == nbaOnly.channel.id })
+
+        let nbaFeeds = index.feeds(for: nbaGame, among: [nbaGame], preferredCountries: ["US"])
+        XCTAssertEqual(nbaFeeds.first { $0.channel.id == bare.channel.id }?.tier, .confirmed)
+        XCTAssertEqual(nbaFeeds.first { $0.channel.id == nbaOnly.channel.id }?.tier, .confirmed)
+    }
+
+    // MARK: - UFC matching
+
+    private func ufcEvent(id: String, title: String, start: Date) -> SportsEvent {
+        SportsEvent(
+            id: id,
+            title: title,
+            sport: .ufc,
+            league: "UFC",
+            start: start,
+            status: "Scheduled",
+            state: "pre",
+            teams: [],
+            broadcasts: ["Paramount+"],
+            score: nil
+        )
+    }
+
+    func testUFCLabelMatchesCardNumberOrBothHeadlinersAndDate() {
+        let start = utc(2026, 12, 27, 23, 0)
+        let added = utc(2026, 12, 27, 12, 0)
+        let card = ufcEvent(id: "ufc-336", title: "UFC 336: Van vs. Kape", start: start)
+        let byNumber = matchChannel(id: 94_001, name: "UFC 336 HD", category: "|US| Sports", added: added)
+        let byHeadliners = matchChannel(id: 94_002, name: "UFC: Van vs. Kape", category: "|US| Sports", added: added)
+        let noUFC = matchChannel(id: 94_003, name: "Van vs. Kape", category: "|US| Sports", added: added)
+        let otherCard = matchChannel(id: 94_004, name: "UFC 324 | Topuria vs. Gaethje", category: "|US| Sports", added: added)
+        let wrongDate = matchChannel(id: 94_005, name: "UFC 336: Van vs. Kape @ Dec 20 10:00 PM", category: "|US| Sports", added: added)
+        let stale = matchChannel(id: 94_006, name: "UFC 336 HD", category: "|US| Sports", added: utc(2026, 12, 6, 12, 0))
+        let channels = [byNumber, byHeadliners, noUFC, otherCard, wrongDate, stale]
+        let index = ChannelMatchIndex(channels: channels, programmes: [:], now: added)
+        let feeds = index.feeds(for: card, among: [card], preferredCountries: ["US"])
+        let confirmed = Set(feeds.filter { $0.tier == .confirmed }.map(\.channel.id))
+        XCTAssertEqual(confirmed, [byNumber.channel.id, byHeadliners.channel.id])
+        XCTAssertTrue(feeds.allSatisfy { $0.channel.id == byNumber.channel.id || $0.channel.id == byHeadliners.channel.id })
+
+        let card4 = ufcEvent(id: "ufc-4", title: "UFC 4: Alpha vs. Beta", start: start)
+        let emptySlot = matchChannel(id: 94_007, name: "UFC 04 :", category: "|US| Sports", added: added)
+        let slotIndex = ChannelMatchIndex(channels: [emptySlot], programmes: [:], now: added)
+        XCTAssertTrue(slotIndex.feeds(for: card4, among: [card4], preferredCountries: ["US"]).isEmpty)
+    }
+
+    func testUFCFightNightHeadlinersAndWordsThatAreNotEvidence() {
+        let start = utc(2027, 1, 3, 1, 0)
+        let added = utc(2027, 1, 2, 12, 0)
+        let night = ufcEvent(id: "ufc-night", title: "UFC Fight Night: Rodriguez vs. Garcia", start: start)
+        let full = matchChannel(id: 94_020, name: "UFC Fight Night: Rodriguez vs. Garcia", category: "|US| Sports", added: added)
+        let headliners = matchChannel(id: 94_021, name: "UFC: Rodriguez vs. Garcia", category: "|US| Sports", added: added)
+        let mainCard = matchChannel(id: 94_022, name: "UFC Fight Night | Main Card", category: "|US| Sports", added: added)
+        let oneHeadliner = matchChannel(id: 94_023, name: "UFC Main Card: Rodriguez", category: "|US| Sports", added: added)
+        let noUFC = matchChannel(id: 94_024, name: "Fight Night: Rodriguez vs. Garcia", category: "|US| Sports", added: added)
+        let numbered = matchChannel(id: 94_025, name: "UFC 336 | Fight Night", category: "|US| Sports", added: added)
+        let channels = [full, headliners, mainCard, oneHeadliner, noUFC, numbered]
+        let index = ChannelMatchIndex(channels: channels, programmes: [:], now: added)
+        let feeds = index.feeds(for: night, among: [night], preferredCountries: ["US"])
+        XCTAssertEqual(feeds.filter { $0.tier == .confirmed }.map(\.channel.id).sorted(), [full.channel.id, headliners.channel.id].sorted())
+        XCTAssertEqual(Set(feeds.map(\.channel.id)), [full.channel.id, headliners.channel.id])
+    }
+
+    func testUFCGuideMatchesCardAndOutsideWindowIsIgnored() {
+        let start = utc(2026, 12, 27, 23, 0)
+        let added = utc(2026, 12, 27, 12, 0)
+        let card = ufcEvent(id: "ufc-336-guide", title: "UFC 336: Van vs. Kape", start: start)
+        let goodChannel = matchChannel(id: 94_040, name: "US Sports 1", category: "|US| Sports", added: added)
+        let outsideChannel = matchChannel(id: 94_041, name: "US Sports 2", category: "|US| Sports", added: added)
+        let womensChannel = matchChannel(id: 94_042, name: "US Sports 3", category: "|US| Sports", added: added)
+        let goodProgramme = GuideProgramme(
+            channelID: "guide",
+            start: start.addingTimeInterval(-600),
+            stop: start.addingTimeInterval(3600),
+            title: "UFC 336: Van vs. Kape",
+            subtitle: nil,
+            description: nil,
+            iconURL: nil
+        )
+        let outsideProgramme = GuideProgramme(
+            channelID: "guide",
+            start: start.addingTimeInterval(4 * 3600),
+            stop: start.addingTimeInterval(6 * 3600),
+            title: "UFC 336: Van vs. Kape",
+            subtitle: nil,
+            description: nil,
+            iconURL: nil
+        )
+        let womensProgramme = GuideProgramme(
+            channelID: "guide",
+            start: start.addingTimeInterval(-600),
+            stop: start.addingTimeInterval(3600),
+            title: "UFC 336 Women's Main Card",
+            subtitle: nil,
+            description: nil,
+            iconURL: nil
+        )
+        let programmes = [
+            goodChannel.channel.id: [goodProgramme],
+            outsideChannel.channel.id: [outsideProgramme],
+            womensChannel.channel.id: [womensProgramme]
+        ]
+        let index = ChannelMatchIndex(channels: [goodChannel, outsideChannel, womensChannel], programmes: programmes, now: added)
+        let feeds = index.feeds(for: card, among: [card], preferredCountries: ["US"])
+        XCTAssertEqual(feeds.first { $0.channel.id == goodChannel.channel.id }?.tier, .confirmed)
+        XCTAssertNil(feeds.first { $0.channel.id == outsideChannel.channel.id })
+        XCTAssertNil(feeds.first { $0.channel.id == womensChannel.channel.id })
+    }
+
+    // MARK: - Performance with a full college basketball week
+
+    func testScheduleRebuildFullCatalogWith900EventsAnd100InWindow() {
+        let base = Date(timeIntervalSince1970: 1_798_394_400)
+        let now = base.addingTimeInterval(-3600)
+        let added = Int(now.timeIntervalSince1970)
+        let networks = ["CBS", "FOX", "NBC", "ESPN"]
+        var events: [SportsEvent] = []
+        events.reserveCapacity(900)
+        var channels: [MatchChannel] = []
+        channels.reserveCapacity(40_000)
+
+        for index in 0..<100 {
+            let sport: Sport
+            let league: String
+            if index < 20 {
+                sport = .nfl
+                league = "NFL"
+            } else if index < 40 {
+                sport = .nba
+                league = "NBA"
+            } else {
+                sport = .ncaab
+                league = "College Basketball"
+            }
+            let away = SportsTeam(name: "Away\(index)", shortName: "Away\(index)", abbreviation: "A\(index)")
+            let home = SportsTeam(name: "Home\(index)", shortName: "Home\(index)", abbreviation: "H\(index)")
+            events.append(SportsEvent(
+                id: "window-\(index)",
+                title: "Away\(index) at Home\(index)",
+                sport: sport,
+                league: league,
+                start: base.addingTimeInterval(Double(index % 5) * 1800),
+                status: "Scheduled",
+                state: "pre",
+                teams: [away, home],
+                broadcasts: [networks[index % networks.count]],
+                score: nil
+            ))
+            channels.append(MatchChannel(
+                channel: LiveChannel(
+                    streamID: index + 1,
+                    name: "\(sport.rawValue) Game Pass \(index + 1) : Away\(index) vs Home\(index)",
+                    categoryID: "1",
+                    addedTimestamp: added
+                ),
+                categoryName: "|US| \(sport.rawValue)",
+                guideTitle: nil
+            ))
+        }
+
+        for index in 0..<800 {
+            let away = SportsTeam(name: "OtherAway\(index)", shortName: "OtherAway\(index)", abbreviation: "OA\(index)")
+            let home = SportsTeam(name: "OtherHome\(index)", shortName: "OtherHome\(index)", abbreviation: "OH\(index)")
+            events.append(SportsEvent(
+                id: "later-\(index)",
+                title: "OtherAway\(index) at OtherHome\(index)",
+                sport: .ncaab,
+                league: "College Basketball",
+                start: base.addingTimeInterval(48 * 3600 + Double(index) * 3600),
+                status: "Scheduled",
+                state: "pre",
+                teams: [away, home],
+                broadcasts: [networks[index % networks.count]],
+                score: nil
+            ))
+        }
+
+        for index in 0..<39_900 {
+            let name: String
+            switch index % 4 {
+            case 0: name = "US Channel \(index) HD"
+            case 1: name = "|US| Sports \(index) FHD"
+            case 2: name = "News \(index)"
+            default: name = "Sports Network \(index) 4K"
+            }
+            channels.append(MatchChannel(
+                channel: LiveChannel(
+                    streamID: 100_000 + index,
+                    name: name,
+                    categoryID: "1",
+                    addedTimestamp: added
+                ),
+                categoryName: "|US| Sports",
+                guideTitle: nil
+            ))
+        }
+
+        let windowIDs = Set(events.filter {
+            $0.isLive || ($0.start >= now && $0.start <= now.addingTimeInterval(24 * 3600))
+        }.map(\.id))
+        XCTAssertEqual(windowIDs.count, 100)
+
+        let started = Date()
+        let index = ChannelMatchIndex(channels: channels, programmes: [:], now: now)
+        var total = 0
+        for game in events where windowIDs.contains(game.id) {
+            total += index.feeds(for: game, among: events, preferredCountries: ["US"]).count
+        }
+        let elapsed = Date().timeIntervalSince(started)
+        print("Full catalog with 900 events and 100 window lookups took \(elapsed) seconds")
+        XCTAssertLessThan(elapsed, 5.0)
+        XCTAssertGreaterThanOrEqual(total, 100)
+    }
 }
