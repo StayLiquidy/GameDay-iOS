@@ -560,4 +560,418 @@ final class GameMatcherTests: XCTestCase {
         XCTAssertLessThan(elapsed, 5.0)
         XCTAssertGreaterThanOrEqual(total, 300)
     }
+
+    func testRemainderAliasDoesNotConfirmWrongGame() {
+        let newcastle = team("Newcastle United", "Newcastle", "NEW")
+        let city = team("Manchester City", "Manchester City", "MCI")
+        let game = event(
+            id: "newcastle-city",
+            title: "Newcastle United at Manchester City",
+            sport: .soccer,
+            league: "Premier League",
+            teams: [newcastle, city],
+            broadcasts: [""]
+        )
+        let channel = matchChannel(
+            id: 91_001,
+            name: "EPL 05: Leeds United vs Manchester City",
+            category: "|UK| Soccer"
+        )
+        let index = ChannelMatchIndex(channels: [channel], programmes: [:], now: SundaySlateFixture.now)
+        let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US", "UK"])
+        XCTAssertFalse(feeds.contains { $0.channel.id == channel.channel.id && $0.tier == .confirmed })
+    }
+
+    func testQualifierBeforeTeamNameDoesNotConfirmWrongGame() {
+        let texas = team("Texas Longhorns", "Texas", "TEX")
+        let baylor = team("Baylor Bears", "Baylor", "BAY")
+        let texasGame = event(
+            id: "texas-baylor",
+            title: "Texas Longhorns vs Baylor Bears",
+            sport: .ncaaf,
+            league: "College Football",
+            teams: [texas, baylor],
+            broadcasts: ["ESPN"]
+        )
+        let northTexas = matchChannel(
+            id: 91_011,
+            name: "NCAAF 06: North Texas vs Baylor",
+            category: "College Football"
+        )
+        let texasIndex = ChannelMatchIndex(channels: [northTexas], programmes: [:], now: SundaySlateFixture.now)
+        let texasFeeds = texasIndex.feeds(for: texasGame, among: [texasGame], preferredCountries: ["US"])
+        XCTAssertFalse(texasFeeds.contains { $0.channel.id == northTexas.channel.id && $0.tier == .confirmed })
+
+        let michigan = team("Michigan Wolverines", "Michigan", "MICH")
+        let ohioState = team("Ohio State Buckeyes", "Ohio State", "OSU")
+        let michiganGame = event(
+            id: "michigan-ohio",
+            title: "Michigan Wolverines vs Ohio State Buckeyes",
+            sport: .ncaaf,
+            league: "College Football",
+            teams: [michigan, ohioState],
+            broadcasts: ["FOX"]
+        )
+        let westernMichigan = matchChannel(
+            id: 91_012,
+            name: "NCAAF 07: Western Michigan vs Ohio State",
+            category: "College Football"
+        )
+        let michiganIndex = ChannelMatchIndex(channels: [westernMichigan], programmes: [:], now: SundaySlateFixture.now)
+        let michiganFeeds = michiganIndex.feeds(for: michiganGame, among: [michiganGame], preferredCountries: ["US"])
+        XCTAssertFalse(michiganFeeds.contains { $0.channel.id == westernMichigan.channel.id && $0.tier == .confirmed })
+    }
+
+    func testQualifierTeamNamesStillMatchOwnLabels() {
+        let added = utc(2026, 12, 27, 18, 30)
+        let westVirginia = team("West Virginia Mountaineers", "West Virginia", "WVU")
+        let pittsburgh = team("Pittsburgh Panthers", "Pittsburgh", "PITT")
+        let wvGame = event(
+            id: "wv-pitt",
+            title: "West Virginia vs Pittsburgh",
+            sport: .ncaaf,
+            league: "College Football",
+            start: added,
+            teams: [westVirginia, pittsburgh],
+            broadcasts: ["ESPN"]
+        )
+        let wvChannel = matchChannel(
+            id: 91_013,
+            name: "West Virginia vs Pittsburgh @ Dec 27 1:00 PM",
+            category: "College Football",
+            added: added
+        )
+        let wvIndex = ChannelMatchIndex(channels: [wvChannel], programmes: [:], now: added)
+        let wvFeeds = wvIndex.feeds(for: wvGame, among: [wvGame], preferredCountries: ["US"])
+        XCTAssertEqual(wvFeeds.first { $0.channel.id == wvChannel.channel.id }?.tier, .confirmed)
+
+        let northCarolina = team("North Carolina Tar Heels", "North Carolina", "UNC")
+        let duke = team("Duke Blue Devils", "Duke", "DUKE")
+        let ncGame = event(
+            id: "unc-duke",
+            title: "North Carolina vs Duke",
+            sport: .ncaaf,
+            league: "College Football",
+            start: added,
+            teams: [northCarolina, duke],
+            broadcasts: ["ESPN"]
+        )
+        let ncChannel = matchChannel(
+            id: 91_014,
+            name: "North Carolina vs Duke @ Dec 27 1:00 PM",
+            category: "College Football",
+            added: added
+        )
+        let ncIndex = ChannelMatchIndex(channels: [ncChannel], programmes: [:], now: added)
+        let ncFeeds = ncIndex.feeds(for: ncGame, among: [ncGame], preferredCountries: ["US"])
+        XCTAssertEqual(ncFeeds.first { $0.channel.id == ncChannel.channel.id }?.tier, .confirmed)
+
+        let newEngland = team("New England Patriots", "Patriots", "NE")
+        let miami = team("Miami Dolphins", "Dolphins", "MIA")
+        let neGame = event(
+            id: "ne-mia",
+            title: "New England Patriots vs Miami Dolphins",
+            start: added,
+            teams: [newEngland, miami],
+            broadcasts: ["CBS"]
+        )
+        let neChannel = matchChannel(
+            id: 91_015,
+            name: "New England Patriots vs Miami Dolphins @ Dec 27 1:00 PM",
+            category: "NFL",
+            added: added
+        )
+        let neIndex = ChannelMatchIndex(channels: [neChannel], programmes: [:], now: added)
+        let neFeeds = neIndex.feeds(for: neGame, among: [neGame], preferredCountries: ["US"])
+        XCTAssertEqual(neFeeds.first { $0.channel.id == neChannel.channel.id }?.tier, .confirmed)
+    }
+
+    func testFullNamesIgnoreFollowerWords() {
+        let buccaneers = team("Tampa Bay Buccaneers", "Buccaneers", "TB")
+        let falcons = team("Atlanta Falcons", "Falcons", "ATL")
+        let game = event(
+            id: "tb-atl",
+            title: "Tampa Bay Buccaneers at Atlanta Falcons",
+            teams: [buccaneers, falcons],
+            broadcasts: ["CBS"]
+        )
+        let fullNameChannel = matchChannel(
+            id: 91_021,
+            name: "Tampa Bay Buccaneers @ Atlanta Falcons Peacock",
+            category: "NFL"
+        )
+        let shortSuffixChannel = matchChannel(
+            id: 91_022,
+            name: "NFL 03: Buccaneers SD vs Falcons Backup",
+            category: "NFL"
+        )
+        let index = ChannelMatchIndex(
+            channels: [fullNameChannel, shortSuffixChannel],
+            programmes: [:],
+            now: SundaySlateFixture.now
+        )
+        let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+        XCTAssertEqual(feeds.first { $0.channel.id == fullNameChannel.channel.id }?.tier, .confirmed)
+        XCTAssertEqual(feeds.first { $0.channel.id == shortSuffixChannel.channel.id }?.tier, .confirmed)
+    }
+
+    func testLeadingPartAliasAcceptsWidenedFollowers() {
+        let texas = team("Texas Longhorns", "Texas", "TEX")
+        let baylor = team("Baylor Bears", "Baylor", "BAY")
+        let game = event(
+            id: "texas-baylor",
+            title: "Texas Longhorns vs Baylor Bears",
+            sport: .ncaaf,
+            league: "College Football",
+            teams: [texas, baylor],
+            broadcasts: ["ESPN"]
+        )
+        let followers = [
+            "sd", "hevc", "raw", "backup", "feed", "home", "away", "week",
+            "january", "february", "march", "april", "june", "july", "august",
+            "september", "october", "november", "december",
+            "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+            "tnt", "tbs", "trutv", "cbssn", "btn", "sec", "acc", "peacock", "prime",
+            "dazn", "max", "disney"
+        ]
+        let channels = followers.enumerated().map { offset, word in
+            matchChannel(
+                id: 91_030 + offset,
+                name: "Texas \(word) vs Baylor",
+                category: "College Football"
+            )
+        }
+        let index = ChannelMatchIndex(channels: channels, programmes: [:], now: SundaySlateFixture.now)
+        let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+        let confirmedIDs = Set(feeds.filter { $0.tier == .confirmed }.map(\.channel.id))
+        for channel in channels {
+            XCTAssertTrue(confirmedIDs.contains(channel.channel.id), channel.channel.name)
+        }
+    }
+
+    func testNetworkEvidenceRejectsSiblingsCategoryOnlyCountryAndEventLabels() {
+        let giants = team("New York Giants", "Giants", "NYG")
+        let lions = team("Detroit Lions", "Lions", "DET")
+        let game = event(
+            id: "giants-lions",
+            title: "New York Giants at Detroit Lions",
+            teams: [giants, lions],
+            broadcasts: ["ABC", "ESPN"]
+        )
+        let added = SundaySlateFixture.now
+        let badNames: [(Int, String, String)] = [
+            (91_101, "ABC News Live", "US News"),
+            (91_102, "ESPN News", "US Sports"),
+            (91_103, "ESPN Deportes", "US Sports"),
+            (91_104, "ESPN 2", "US Sports"),
+            (91_105, "ESPN 8 Ocho", "US Sports"),
+            (91_106, "US Sports HD", "ESPN"),
+            (91_107, "ESPN NL 11| Cavaliers vs Lakers (2026-12-28 07:00:00)", "Sports"),
+            (91_108, "|FR| ESPN", "|FR| Sports")
+        ]
+        var channels = badNames.map { id, name, category in
+            matchChannel(id: id, name: name, category: category, added: added)
+        }
+        let validESPN = matchChannel(id: 91_109, name: "ESPN", category: "US Sports", added: added)
+        let validABC = matchChannel(id: 91_110, name: "ABC", category: "US Sports", added: added)
+        channels.append(contentsOf: [validESPN, validABC])
+        let index = ChannelMatchIndex(channels: channels, programmes: [:], now: added)
+        let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+        let likelyIDs = Set(feeds.filter { $0.tier == .likely }.map(\.channel.id))
+        for (id, name, _) in badNames {
+            XCTAssertFalse(likelyIDs.contains(id), "Should not be likely: \(name)")
+        }
+        XCTAssertTrue(likelyIDs.contains(validESPN.channel.id))
+        XCTAssertTrue(likelyIDs.contains(validABC.channel.id))
+    }
+
+    func testNetworkEvidenceHandlesSiblingsFS1AndStationNumbers() {
+        let giants = team("New York Giants", "Giants", "NYG")
+        let lions = team("Detroit Lions", "Lions", "DET")
+        let added = SundaySlateFixture.now
+
+        func likelyNames(for networks: [String], channelNames: [String]) -> Set<String> {
+            let game = event(
+                id: "network-test-\(networks.joined(separator: "-"))",
+                title: "New York Giants at Detroit Lions",
+                teams: [giants, lions],
+                broadcasts: networks
+            )
+            let channels = channelNames.enumerated().map { offset, name in
+                matchChannel(id: 91_300 + offset, name: name, category: "|US| Sports", added: added)
+            }
+            let index = ChannelMatchIndex(channels: channels, programmes: [:], now: added)
+            let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+            return Set(feeds.filter { $0.tier == .likely }.map(\.channel.name))
+        }
+
+        let fs1 = likelyNames(for: ["FS1"], channelNames: ["FOX SPORTS 1", "FS1", "FOX SPORTS 2", "FOX"])
+        XCTAssertTrue(fs1.contains("FOX SPORTS 1"))
+        XCTAssertTrue(fs1.contains("FS1"))
+        XCTAssertFalse(fs1.contains("FOX SPORTS 2"))
+        XCTAssertFalse(fs1.contains("FOX"))
+
+        let fox = likelyNames(
+            for: ["FOX"],
+            channelNames: ["FOX", "FOX SPORTS 1", "FOX News", "FOX Business", "FOX 5", "FOX Sports 1"]
+        )
+        XCTAssertTrue(fox.contains("FOX"))
+        XCTAssertTrue(fox.contains("FOX 5"))
+        XCTAssertFalse(fox.contains("FOX SPORTS 1"))
+        XCTAssertFalse(fox.contains("FOX News"))
+        XCTAssertFalse(fox.contains("FOX Business"))
+        XCTAssertFalse(fox.contains("FOX Sports 1"))
+
+        let cw = likelyNames(for: ["CW"], channelNames: ["CW", "CW 11", "CW News"])
+        XCTAssertTrue(cw.contains("CW"))
+        XCTAssertTrue(cw.contains("CW 11"))
+        XCTAssertFalse(cw.contains("CW News"))
+
+        let espn = likelyNames(
+            for: ["ESPN"],
+            channelNames: ["ESPN", "ESPN 1", "ESPN 2", "ESPN 8 Ocho", "ESPN2", "ESPN News"]
+        )
+        XCTAssertTrue(espn.contains("ESPN"))
+        XCTAssertTrue(espn.contains("ESPN 1"))
+        XCTAssertFalse(espn.contains("ESPN 2"))
+        XCTAssertFalse(espn.contains("ESPN 8 Ocho"))
+        XCTAssertFalse(espn.contains("ESPN2"))
+        XCTAssertFalse(espn.contains("ESPN News"))
+
+        let abc = likelyNames(
+            for: ["ABC"],
+            channelNames: ["|US| ABC 7 [FORT MYERS]", "ABC News Live", "ABC"]
+        )
+        XCTAssertTrue(abc.contains("|US| ABC 7 [FORT MYERS]"))
+        XCTAssertFalse(abc.contains("ABC News Live"))
+        XCTAssertTrue(abc.contains("ABC"))
+    }
+
+    func testNetworkEvidenceRanksNationalBeforeLocalAffiliatesAndCapsThem() {
+        let giants = team("New York Giants", "Giants", "NYG")
+        let lions = team("Detroit Lions", "Lions", "DET")
+        let added = SundaySlateFixture.now
+        let game = event(
+            id: "giants-lions-local",
+            title: "New York Giants at Detroit Lions",
+            teams: [giants, lions],
+            broadcasts: ["ABC"]
+        )
+        var channels = [matchChannel(id: 91_201, name: "ABC", category: "|US| Sports", added: added)]
+        for index in 0..<12 {
+            channels.append(matchChannel(
+                id: 91_210 + index,
+                name: "|US| ABC \(index + 1) [City \(index)]",
+                category: "|US| Sports",
+                added: added
+            ))
+        }
+        let index = ChannelMatchIndex(channels: channels, programmes: [:], now: added)
+        let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+        let likely = feeds.filter { $0.tier == .likely }
+        XCTAssertEqual(likely.first?.channel.name, "ABC")
+        XCTAssertEqual(likely.count, 11)
+        XCTAssertEqual(likely.filter { $0.channel.name.contains("[") }.count, 10)
+        XCTAssertEqual(likely.first?.reason, "National channel carries ABC")
+    }
+
+    func testLocalStationNamingTeamIsNotCapped() {
+        let jets = team("New York Jets", "Jets", "NYJ")
+        let patriots = team("New England Patriots", "Patriots", "NE")
+        let added = SundaySlateFixture.now
+        let game = event(
+            id: "jets-patriots",
+            title: "New York Jets at New England Patriots",
+            teams: [jets, patriots],
+            broadcasts: ["CBS"]
+        )
+        let words = ["AAA", "AAB", "AAC", "AAD", "AAE", "AAF", "AAG", "AAH", "AAI", "AAJ", "AAK", "AAL"]
+        let channels = words.enumerated().map { index, word in
+            matchChannel(
+                id: 91_400 + index,
+                name: "|US| NFL TEAMS: CBS Jets (W\(word)) New York",
+                category: "|US| NFL TEAMS",
+                added: added
+            )
+        }
+        let index = ChannelMatchIndex(channels: channels, programmes: [:], now: added)
+        let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+        let likelyIDs = Set(feeds.filter { $0.tier == .likely }.map(\.channel.id))
+        for channel in channels {
+            XCTAssertTrue(likelyIDs.contains(channel.channel.id), channel.channel.name)
+        }
+    }
+
+    func testBareFootballDoesNotRejectNCAAF() {
+        let army = team("Army Black Knights", "Army", "ARMY")
+        let virginiaTech = team("Virginia Tech Hokies", "Virginia Tech", "VT")
+        let added = utc(2026, 12, 27, 18, 30)
+        let start = utc(2026, 12, 29, 1, 0)
+        let game = event(
+            id: "army-vt",
+            title: "Army vs Virginia Tech",
+            sport: .ncaaf,
+            league: "College Football",
+            start: start,
+            teams: [army, virginiaTech],
+            broadcasts: ["Disney+"]
+        )
+        let footballChannel = matchChannel(
+            id: 91_031,
+            name: "Football: Football: Army vs Virginia Tech @ Dec 28 8:00 PM :Disney+ SE  01",
+            category: "|SE| Sports",
+            added: added
+        )
+        let soccerChannel = matchChannel(
+            id: 91_032,
+            name: "Soccer: Army vs Virginia Tech @ Dec 28 8:00 PM :Disney+ SE  02",
+            category: "|SE| Sports",
+            added: added
+        )
+        let index = ChannelMatchIndex(channels: [footballChannel, soccerChannel], programmes: [:], now: added)
+        let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+        XCTAssertEqual(feeds.first { $0.channel.id == footballChannel.channel.id }?.tier, .confirmed)
+        XCTAssertNotEqual(feeds.first { $0.channel.id == soccerChannel.channel.id }?.tier, .confirmed)
+    }
+
+    func testQualityRankRecognizesResolutionTokens() {
+        let added = utc(2026, 12, 27, 18, 30)
+        let start = utc(2026, 12, 27, 18, 0)
+        let panthers = team("Carolina Panthers", "Panthers", "CAR")
+        let steelers = team("Pittsburgh Steelers", "Steelers", "PIT")
+        let game = event(
+            id: "quality-car-pit",
+            title: "Carolina Panthers at Pittsburgh Steelers",
+            start: start,
+            teams: [panthers, steelers],
+            broadcasts: ["FOX"]
+        )
+        let live = matchChannel(
+            id: 91_041,
+            name: "A Carolina Panthers vs Pittsburgh Steelers @ Dec 27 13:00",
+            category: "|US| NFL",
+            added: added
+        )
+        let hd = matchChannel(
+            id: 91_042,
+            name: "B 720p Carolina Panthers vs Pittsburgh Steelers @ Dec 27 13:00",
+            category: "|US| NFL",
+            added: added
+        )
+        let fhd = matchChannel(
+            id: 91_043,
+            name: "C 1080p Carolina Panthers vs Pittsburgh Steelers @ Dec 27 13:00",
+            category: "|US| NFL",
+            added: added
+        )
+        let index = ChannelMatchIndex(channels: [live, hd, fhd], programmes: [:], now: added)
+        let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+        XCTAssertEqual(feeds.map(\.channel.id), [fhd.channel.id, hd.channel.id, live.channel.id])
+        XCTAssertEqual(feeds.first?.advertisedQuality, "FHD")
+        XCTAssertEqual(feeds.dropFirst().first?.advertisedQuality, "HD")
+    }
+
+    func testSundaySlateIncludesAll269RealLabels() {
+        XCTAssertEqual(SundaySlateFixture.labels.count, 269)
+    }
 }

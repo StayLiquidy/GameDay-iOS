@@ -5,6 +5,7 @@ private final class ProviderGuideURLProtocol: URLProtocol {
     nonisolated(unsafe) static var statusCode = 200
     nonisolated(unsafe) static var responseData = Data()
     nonisolated(unsafe) static var requestedURLs: [URL] = []
+    nonisolated(unsafe) static var delay: TimeInterval = 0
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -12,6 +13,9 @@ private final class ProviderGuideURLProtocol: URLProtocol {
     override func startLoading() {
         if let url = request.url {
             Self.requestedURLs.append(url)
+        }
+        if Self.delay > 0 {
+            Thread.sleep(forTimeInterval: Self.delay)
         }
         let response = HTTPURLResponse(
             url: request.url ?? URL(string: "https://example.com")!,
@@ -159,5 +163,45 @@ final class ProviderGuideTests: XCTestCase {
         await store.delete(providerID: "provider-1")
         let deleted = await store.load(providerID: "provider-1")
         XCTAssertNil(deleted)
+    }
+
+    func testDeleteDuringRefreshLeavesNoCacheFile() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("provider-guide-delete-tests-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            ProviderGuideURLProtocol.delay = 0
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ProviderGuideURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let store = ProviderGuideStore(directory: directory, session: session)
+        let credentials = try ProviderCredentials(host: "https://provider.example", username: "user", password: "pass")
+        ProviderGuideURLProtocol.statusCode = 200
+        ProviderGuideURLProtocol.responseData = xmltv(channel: "espn.us")
+        ProviderGuideURLProtocol.requestedURLs = []
+        ProviderGuideURLProtocol.delay = 0.4
+        let refresh = Task {
+            try await store.refresh(
+                credentials: credentials,
+                providerID: "provider-delete",
+                channelIDs: ["espn.us"],
+                allowsExpensiveNetwork: false
+            )
+        }
+        while ProviderGuideURLProtocol.requestedURLs.isEmpty {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        await store.delete(providerID: "provider-delete")
+        do {
+            _ = try await refresh.value
+            XCTFail("Expected refresh to be discarded after delete")
+        } catch {
+            // The deleted refresh must not write its cache.
+        }
+        let loaded = await store.load(providerID: "provider-delete")
+        XCTAssertNil(loaded)
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        XCTAssertTrue(files.isEmpty)
     }
 }
