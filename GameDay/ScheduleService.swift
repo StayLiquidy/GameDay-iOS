@@ -310,3 +310,74 @@ actor SportsScheduleClient {
         return minutePrecision.date(from: value)
     }
 }
+
+struct CachedSchedule: Codable, Sendable {
+    let events: [SportsEvent]
+    let lastRefresh: Date?
+}
+
+final class ScheduleDefaultsBox: @unchecked Sendable {
+    let defaults: UserDefaults
+
+    init(_ defaults: UserDefaults) {
+        self.defaults = defaults
+    }
+}
+
+actor ScheduleCacheStore {
+    nonisolated let fileURL: URL
+    private let defaults: UserDefaults
+    private static let legacyEventsKey = "scheduleEvents"
+    private static let legacyRefreshKey = "lastScheduleRefresh"
+
+    init(directory: URL? = nil, defaultsBox: ScheduleDefaultsBox? = nil) {
+        let base: URL
+        if let directory {
+            base = directory
+        } else {
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            base = appSupport.appendingPathComponent("GameDay", isDirectory: true)
+        }
+        fileURL = base.appendingPathComponent("schedule.json")
+        defaults = (defaultsBox ?? ScheduleDefaultsBox(.standard)).defaults
+    }
+
+    func load() -> CachedSchedule {
+        let hasLegacyEvents = defaults.object(forKey: Self.legacyEventsKey) != nil
+        let hasLegacyRefresh = defaults.object(forKey: Self.legacyRefreshKey) != nil
+        if hasLegacyEvents || hasLegacyRefresh {
+            var events: [SportsEvent] = []
+            var decoded = false
+            if let data = defaults.data(forKey: Self.legacyEventsKey),
+               let value = try? JSONDecoder().decode([SportsEvent].self, from: data) {
+                events = value
+                decoded = true
+            }
+            let refresh = decoded ? defaults.object(forKey: Self.legacyRefreshKey) as? Date : nil
+            defaults.removeObject(forKey: Self.legacyEventsKey)
+            defaults.removeObject(forKey: Self.legacyRefreshKey)
+            let cache = CachedSchedule(events: events, lastRefresh: refresh)
+            if decoded { write(cache) }
+            return cache
+        }
+        guard let data = try? Data(contentsOf: fileURL),
+              let cache = try? JSONDecoder().decode(CachedSchedule.self, from: data) else {
+            return CachedSchedule(events: [], lastRefresh: nil)
+        }
+        return cache
+    }
+
+    func save(events: [SportsEvent], lastRefresh: Date?) {
+        write(CachedSchedule(events: events, lastRefresh: lastRefresh))
+    }
+
+    private func write(_ cache: CachedSchedule) {
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(cache)
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            // A failed cache write must never affect the schedule already in memory.
+        }
+    }
+}

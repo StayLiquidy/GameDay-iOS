@@ -107,10 +107,14 @@ final class AppModel: ObservableObject {
     @Published private(set) var catalogFetchedAt: Date?
     @Published private(set) var catalogRefreshError: String?
     @Published private(set) var feedMatches: [String: [MatchedFeed]] = [:]
+    @Published var favorites: Set<FavoriteTeam> = [] {
+        didSet { persistFavorites() }
+    }
 
     private let keychain = KeychainStore(service: "com.gameday.ios.provider")
     private let catalogStore = ProviderCatalogStore()
     private let defaults: UserDefaults
+    private let scheduleStore: ScheduleCacheStore
     private let scheduleClient = SportsScheduleClient()
     private let guideStore = GuideStore()
     private let providerGuideStore = ProviderGuideStore()
@@ -135,10 +139,17 @@ final class AppModel: ObservableObject {
     private var matchRebuildTask: Task<Void, Never>?
     private var finalObservedAt: [String: Date] = [:]
     private var liveStatusRefreshing = false
+    private var scheduleCacheLoaded = false
+    private var scheduleCacheLoadTask: Task<Void, Never>?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, scheduleStore: ScheduleCacheStore? = nil) {
         self.defaults = defaults
+        self.scheduleStore = scheduleStore ?? ScheduleCacheStore(defaultsBox: ScheduleDefaultsBox(defaults))
         credentials = try? keychain.loadCredentials()
+        if let data = defaults.data(forKey: "favoriteTeams"),
+           let value = try? JSONDecoder().decode([FavoriteTeam].self, from: data) {
+            favorites = Set(value)
+        }
         disabledCategoryIDs = Set(defaults.stringArray(forKey: "disabledCategoryIDs") ?? [])
         smartExcludedStreamIDs = Set(defaults.array(forKey: "smartExcludedStreamIDs") as? [Int] ?? [])
         if defaults.object(forKey: "smartOverrideCategoryIDs") != nil {
@@ -171,14 +182,6 @@ final class AppModel: ObservableObject {
         adaptiveFrameRate = defaults.object(forKey: "adaptiveFrameRate") as? Bool ?? true
         automaticPiP = defaults.object(forKey: "automaticPiP") as? Bool ?? true
         smartConfig = Self.loadSmartConfig(defaults: defaults)
-        if let data = defaults.data(forKey: "scheduleEvents"), let value = try? JSONDecoder().decode([SportsEvent].self, from: data) {
-            events = value
-            lastScheduleRefresh = defaults.object(forKey: "lastScheduleRefresh") as? Date
-        }
-        if defaults.integer(forKey: "scheduleWindowVersion") < 2 {
-            lastScheduleRefresh = nil
-            defaults.set(2, forKey: "scheduleWindowVersion")
-        }
         if credentials != nil {
             phase = .importing
             importMessage = "Restoring your saved provider…"
@@ -202,10 +205,41 @@ final class AppModel: ObservableObject {
             ]
             applyCatalogSnapshot(CatalogSnapshot.build(categories: categories, channels: channels))
             lastScheduleRefresh = now
+            scheduleCacheLoaded = true
             phase = .ready
             scheduleFeedMatchesRebuild()
         }
 #endif
+        if !scheduleCacheLoaded {
+            scheduleCacheLoadTask = Task { [weak self] in
+                await self?.loadCachedSchedule()
+            }
+        }
+    }
+
+    func loadCachedScheduleIfNeeded() async {
+        if let task = scheduleCacheLoadTask {
+            await task.value
+        } else {
+            await loadCachedSchedule()
+        }
+    }
+
+    private func loadCachedSchedule() async {
+        guard !scheduleCacheLoaded else { return }
+        scheduleCacheLoaded = true
+        let cached = await scheduleStore.load()
+        guard !Task.isCancelled else { return }
+        events = cached.events
+        if defaults.integer(forKey: "scheduleWindowVersion") < 2 {
+            lastScheduleRefresh = nil
+            defaults.set(2, forKey: "scheduleWindowVersion")
+        } else {
+            lastScheduleRefresh = cached.lastRefresh
+        }
+        if !channels.isEmpty {
+            scheduleFeedMatchesRebuild()
+        }
     }
 
     var savedHost: String { credentials?.host.absoluteString ?? "" }
@@ -219,6 +253,7 @@ final class AppModel: ObservableObject {
     }
 
     func restoreProviderIfNeeded() async {
+        await loadCachedScheduleIfNeeded()
         guard !restoreAttempted, let credentials else { return }
         restoreAttempted = true
         phase = .importing
@@ -449,6 +484,29 @@ final class AppModel: ObservableObject {
         persistLineupPreferences()
         rebuildEnabledChannelCount()
         scheduleFeedMatchesRebuild()
+    }
+
+    func toggleFavorite(_ favorite: FavoriteTeam) {
+        if favorites.contains(favorite) {
+            favorites.remove(favorite)
+        } else {
+            favorites.insert(favorite)
+        }
+        persistFavorites()
+    }
+
+    func isFavorite(_ favorite: FavoriteTeam) -> Bool {
+        favorites.contains(favorite)
+    }
+
+    private func persistFavorites() {
+        let sorted = favorites.sorted { left, right in
+            if left.sport.rawValue != right.sport.rawValue {
+                return left.sport.rawValue < right.sport.rawValue
+            }
+            return left.name.localizedCaseInsensitiveCompare(right.name) == .orderedAscending
+        }
+        defaults.set(try? JSONEncoder().encode(sorted), forKey: "favoriteTeams")
     }
 
     func previewSmartSelection(_ config: SmartSelectionConfig) async -> SmartSelectionResult {
@@ -839,8 +897,7 @@ final class AppModel: ObservableObject {
         )
         events = refreshed
         lastScheduleRefresh = now
-        defaults.set(try? JSONEncoder().encode(refreshed), forKey: "scheduleEvents")
-        defaults.set(lastScheduleRefresh, forKey: "lastScheduleRefresh")
+        await scheduleStore.save(events: refreshed, lastRefresh: lastScheduleRefresh)
         saveFinalObservations()
         scheduleFeedMatchesRebuild()
     }
@@ -861,7 +918,7 @@ final class AppModel: ObservableObject {
             previous: events, refreshed: merged, existing: finalObservedAt, now: Date()
         )
         events = merged
-        defaults.set(try? JSONEncoder().encode(merged), forKey: "scheduleEvents")
+        await scheduleStore.save(events: merged, lastRefresh: lastScheduleRefresh)
         saveFinalObservations()
         scheduleFeedMatchesRebuild()
     }
@@ -869,6 +926,16 @@ final class AppModel: ObservableObject {
     func visibleEvents(at date: Date = Date()) -> [SportsEvent] {
         FinishedGameFilter.visible(
             events, observations: finalObservedAt, retention: finishedGameVisibility, now: date
+        )
+    }
+
+    func gameSections(now: Date = Date(), calendar: Calendar = .current) -> [GameSection] {
+        GameSections.build(
+            events: visibleEvents(at: now),
+            favorites: favorites,
+            matches: feedMatches,
+            now: now,
+            calendar: calendar
         )
     }
 

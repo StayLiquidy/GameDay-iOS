@@ -566,7 +566,7 @@ final class GameBrowserTests: XCTestCase {
         defaults.set(try JSONEncoder().encode([event]), forKey: "scheduleEvents")
         defaults.set(refresh, forKey: "lastScheduleRefresh")
 
-        let store = ScheduleCacheStore(directory: directory, defaults: defaults)
+        let store = ScheduleCacheStore(directory: directory, defaultsBox: ScheduleDefaultsBox(defaults))
         let migrated = await store.load()
         XCTAssertEqual(migrated.events, [event])
         XCTAssertEqual(migrated.lastRefresh, refresh)
@@ -575,12 +575,18 @@ final class GameBrowserTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.fileURL.path))
 
         // Second load comes from the file, not from UserDefaults.
-        let fromFile = await ScheduleCacheStore(directory: directory, defaults: defaults).load()
+        let fromFile = await ScheduleCacheStore(
+            directory: directory,
+            defaultsBox: ScheduleDefaultsBox(defaults)
+        ).load()
         XCTAssertEqual(fromFile.events, [event])
 
         // A broken cache file means an empty schedule and never crashes.
         try Data("not valid json".utf8).write(to: store.fileURL)
-        let broken = await ScheduleCacheStore(directory: directory, defaults: defaults).load()
+        let broken = await ScheduleCacheStore(
+            directory: directory,
+            defaultsBox: ScheduleDefaultsBox(defaults)
+        ).load()
         XCTAssertTrue(broken.events.isEmpty)
         XCTAssertNil(broken.lastRefresh)
     }
@@ -597,7 +603,7 @@ final class GameBrowserTests: XCTestCase {
         let event = makeGame(id: "launch-event", title: "Launch Game", start: utcDate(2026, 12, 27, 18, 0))
         let refresh = utcDate(2026, 12, 27, 12, 0)
         defaults.set(2, forKey: "scheduleWindowVersion")
-        let store = ScheduleCacheStore(directory: directory, defaults: defaults)
+        let store = ScheduleCacheStore(directory: directory, defaultsBox: ScheduleDefaultsBox(defaults))
         await store.save(events: [event], lastRefresh: refresh)
 
         let model = AppModel(defaults: defaults, scheduleStore: store)
@@ -615,7 +621,10 @@ final class GameBrowserTests: XCTestCase {
         let legacyEvent = makeGame(id: "legacy-event", title: "Legacy Game", start: utcDate(2026, 12, 27, 20, 0))
         legacyDefaults.defaults.set(try! JSONEncoder().encode([legacyEvent]), forKey: "scheduleEvents")
         legacyDefaults.defaults.set(2, forKey: "scheduleWindowVersion")
-        let legacyStore = ScheduleCacheStore(directory: legacyDirectory, defaults: legacyDefaults.defaults)
+        let legacyStore = ScheduleCacheStore(
+            directory: legacyDirectory,
+            defaultsBox: ScheduleDefaultsBox(legacyDefaults.defaults)
+        )
         let legacyModel = AppModel(defaults: legacyDefaults.defaults, scheduleStore: legacyStore)
         await legacyModel.loadCachedScheduleIfNeeded()
         XCTAssertEqual(legacyModel.events, [legacyEvent])
