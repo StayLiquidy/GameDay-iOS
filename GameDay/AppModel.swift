@@ -82,7 +82,11 @@ final class AppModel: ObservableObject {
     @Published var lastScheduleRefresh: Date?
     @Published var disabledCategoryIDs = Set<String>()
     @Published var smartExcludedStreamIDs = Set<Int>()
-    @Published var smartConfig = SmartSelectionConfig.default
+    @Published var smartConfig = SmartSelectionConfig.default {
+        didSet {
+            defaults.set(try? JSONEncoder().encode(smartConfig), forKey: "smartConfig")
+        }
+    }
     @Published private(set) var enabledChannelCount = 0
     @Published var scoresEnabled = true
     @Published var spoilerFree = false
@@ -106,7 +110,7 @@ final class AppModel: ObservableObject {
 
     private let keychain = KeychainStore(service: "com.gameday.ios.provider")
     private let catalogStore = ProviderCatalogStore()
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let scheduleClient = SportsScheduleClient()
     private let guideStore = GuideStore()
     private let providerGuideStore = ProviderGuideStore()
@@ -132,7 +136,8 @@ final class AppModel: ObservableObject {
     private var finalObservedAt: [String: Date] = [:]
     private var liveStatusRefreshing = false
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         credentials = try? keychain.loadCredentials()
         disabledCategoryIDs = Set(defaults.stringArray(forKey: "disabledCategoryIDs") ?? [])
         smartExcludedStreamIDs = Set(defaults.array(forKey: "smartExcludedStreamIDs") as? [Int] ?? [])
@@ -165,9 +170,7 @@ final class AppModel: ObservableObject {
         defaults.set(false, forKey: "automaticDeinterlacing")
         adaptiveFrameRate = defaults.object(forKey: "adaptiveFrameRate") as? Bool ?? true
         automaticPiP = defaults.object(forKey: "automaticPiP") as? Bool ?? true
-        if let data = defaults.data(forKey: "smartConfig"), let value = try? JSONDecoder().decode(SmartSelectionConfig.self, from: data) {
-            smartConfig = value
-        }
+        smartConfig = Self.loadSmartConfig(defaults: defaults)
         if let data = defaults.data(forKey: "scheduleEvents"), let value = try? JSONDecoder().decode([SportsEvent].self, from: data) {
             events = value
             lastScheduleRefresh = defaults.object(forKey: "lastScheduleRefresh") as? Date
@@ -956,6 +959,21 @@ final class AppModel: ObservableObject {
         errorMessage = nil
         restoreAttempted = false
         phase = .connection
+    }
+
+    private static func loadSmartConfig(defaults: UserDefaults) -> SmartSelectionConfig {
+        guard let data = defaults.data(forKey: "smartConfig"),
+              let decoded = try? JSONDecoder().decode(SmartSelectionConfig.self, from: data) else {
+            return .default
+        }
+        guard decoded.sportsVersion < SmartSelectionConfig.currentSportsVersion else {
+            return decoded
+        }
+        var migrated = decoded
+        migrated.sports.formUnion([.ncaab, .ufc])
+        migrated.sportsVersion = SmartSelectionConfig.currentSportsVersion
+        defaults.set(try? JSONEncoder().encode(migrated), forKey: "smartConfig")
+        return migrated
     }
 
     private func persistLineupPreferences() {

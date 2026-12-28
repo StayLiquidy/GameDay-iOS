@@ -9,6 +9,8 @@ enum Sport: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
     case soccer = "Soccer"
     case nba = "NBA"
     case mlb = "MLB"
+    case ncaab = "NCAAB"
+    case ufc = "UFC"
     case other = "Other"
 
     var id: String { rawValue }
@@ -117,11 +119,40 @@ struct MatchedFeed: Identifiable, Hashable, Sendable {
 }
 
 struct SmartSelectionConfig: Codable, Equatable, Sendable {
-    var countries: Set<String> = ["US", "UK", "CA"]
-    var sports: Set<Sport> = [.nfl, .ncaaf, .racing, .nhl, .soccer, .nba]
-    var keepUnlabeled = true
+    static let currentSportsVersion = 1
+    static let defaultSports: Set<Sport> = [.nfl, .ncaaf, .ncaab, .ufc, .racing, .nhl, .soccer, .nba]
+
+    var countries: Set<String>
+    var sports: Set<Sport>
+    var keepUnlabeled: Bool
+    var sportsVersion: Int
+
+    init(
+        countries: Set<String> = ["US", "UK", "CA"],
+        sports: Set<Sport> = SmartSelectionConfig.defaultSports,
+        keepUnlabeled: Bool = true,
+        sportsVersion: Int = SmartSelectionConfig.currentSportsVersion
+    ) {
+        self.countries = countries
+        self.sports = sports
+        self.keepUnlabeled = keepUnlabeled
+        self.sportsVersion = sportsVersion
+    }
 
     static let `default` = SmartSelectionConfig()
+
+    private enum CodingKeys: String, CodingKey {
+        case countries, sports, keepUnlabeled, sportsVersion
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        countries = try container.decodeIfPresent(Set<String>.self, forKey: .countries) ?? ["US", "UK", "CA"]
+        sports = try container.decodeIfPresent(Set<Sport>.self, forKey: .sports) ?? SmartSelectionConfig.defaultSports
+        keepUnlabeled = try container.decodeIfPresent(Bool.self, forKey: .keepUnlabeled) ?? true
+        // Configs written before NCAAB and UFC existed have no version field.
+        sportsVersion = try container.decodeIfPresent(Int.self, forKey: .sportsVersion) ?? 0
+    }
 }
 
 struct SmartPreviewRow: Identifiable, Hashable, Sendable {
@@ -198,12 +229,14 @@ enum SportsClassifier {
     private static let phrases: [Sport: [String]] = [
         .nfl: ["nfl", "nfl network", "redzone", "red zone", "sunday ticket"],
         .ncaaf: ["ncaaf", "college football", "ncaa football", "cfb", "sec network", "acc network", "big ten"],
+        .ncaab: ["ncaab", "ncaam", "college basketball", "ncaa men's basketball", "ncaa mens basketball"],
+        .ufc: ["ufc", "mma"],
         .racing: ["f1", "formula 1", "formula one", "nascar", "indycar", "motogp", "racing", "motorsport", "imsa", "wec"],
         .nhl: ["nhl", "hockey"],
         .soccer: ["soccer", "football", "premier league", "la liga", "champions league", "mls", "bundesliga", "serie a", "ligue 1"],
         .nba: ["nba", "basketball", "wnba"],
         .mlb: ["mlb", "baseball"],
-        .other: ["ufc", "mma", "boxing", "golf", "tennis", "rugby", "cricket", "wrestling"]
+        .other: ["boxing", "golf", "tennis", "rugby", "cricket", "wrestling"]
     ]
 
     static let sharedCarriers = [
