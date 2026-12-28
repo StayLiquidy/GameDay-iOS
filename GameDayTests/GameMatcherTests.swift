@@ -991,4 +991,145 @@ final class GameMatcherTests: XCTestCase {
     func testSundaySlateIncludesAll269RealLabels() {
         XCTAssertEqual(SundaySlateFixture.labels.count, 269)
     }
+
+    func testListedNetworkRanksFirstAmongGuideConfirmedFeeds() {
+        let giants = team("New York Giants", "Giants", "NYG")
+        let lions = team("Detroit Lions", "Lions", "DET")
+        let start = SundaySlateFixture.now
+        let added = start
+        let game = event(
+            id: "giants-lions-networks",
+            title: "New York Giants at Detroit Lions",
+            start: start,
+            teams: [giants, lions],
+            broadcasts: ["ABC", "ESPN"]
+        )
+        let espn2 = matchChannel(id: 92_001, name: "|US| ESPN 2 ᴴᴰ", category: "|US| Sports", added: added)
+        let espn = matchChannel(id: 92_002, name: "|US| ESPN ᴴᴰ", category: "|US| Sports", added: added)
+        let abc = matchChannel(id: 92_003, name: "|US| ABC (WABC)", category: "|US| Sports", added: added)
+        let programme = GuideProgramme(
+            channelID: "guide",
+            start: start.addingTimeInterval(-600),
+            stop: start.addingTimeInterval(3600),
+            title: "New York Giants vs Detroit Lions",
+            subtitle: nil,
+            description: nil,
+            iconURL: nil
+        )
+        let programmes = [
+            espn2.channel.id: [programme],
+            espn.channel.id: [programme],
+            abc.channel.id: [programme]
+        ]
+        let index = ChannelMatchIndex(channels: [espn2, espn, abc], programmes: programmes, now: added)
+        let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+        XCTAssertEqual(feeds.map(\.channel.id), [espn.channel.id, abc.channel.id, espn2.channel.id])
+    }
+
+    func testNoListedNetworksLeavesGuideConfirmedOrderUnchanged() {
+        let giants = team("New York Giants", "Giants", "NYG")
+        let lions = team("Detroit Lions", "Lions", "DET")
+        let start = SundaySlateFixture.now
+        let added = start
+        let game = event(
+            id: "giants-lions-no-networks",
+            title: "New York Giants at Detroit Lions",
+            start: start,
+            teams: [giants, lions],
+            broadcasts: []
+        )
+        let espn2 = matchChannel(id: 92_011, name: "|US| ESPN 2 ᴴᴰ", category: "|US| Sports", added: added)
+        let espn = matchChannel(id: 92_012, name: "|US| ESPN ᴴᴰ", category: "|US| Sports", added: added)
+        let abc = matchChannel(id: 92_013, name: "|US| ABC (WABC)", category: "|US| Sports", added: added)
+        let programme = GuideProgramme(
+            channelID: "guide",
+            start: start.addingTimeInterval(-600),
+            stop: start.addingTimeInterval(3600),
+            title: "New York Giants vs Detroit Lions",
+            subtitle: nil,
+            description: nil,
+            iconURL: nil
+        )
+        let programmes = [
+            espn2.channel.id: [programme],
+            espn.channel.id: [programme],
+            abc.channel.id: [programme]
+        ]
+        let index = ChannelMatchIndex(channels: [espn2, espn, abc], programmes: programmes, now: added)
+        let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+        XCTAssertEqual(feeds.map(\.channel.id), [espn2.channel.id, espn.channel.id, abc.channel.id])
+    }
+
+    func testEspnSiblingsDoNotCountAsESPN() {
+        let giants = team("New York Giants", "Giants", "NYG")
+        let lions = team("Detroit Lions", "Lions", "DET")
+        let added = SundaySlateFixture.now
+        let game = event(
+            id: "espn-siblings",
+            title: "New York Giants at Detroit Lions",
+            start: added,
+            teams: [giants, lions],
+            broadcasts: ["ESPN"]
+        )
+        let badNames = [
+            "US| ESPN U HD (S)",
+            "US| ESPN COLLEGE EXTRA 1",
+            "US| ESPN ACC NETWORK HD (S)",
+            "US| ESPN SEC NETWORK HD (S)",
+            "|US| SEC ESPN ᴴᴰ"
+        ]
+        let goodNames = [
+            "US| ESPN 1 HD (S)",
+            "US| ESPN 1 HD ALT (S)",
+            "|US| ESPN USA",
+            "|US| ESPN ᴴᴰ",
+            "US| ESPN 4K (EVENT ONLY) [SLING]"
+        ]
+        let channels = (badNames + goodNames).enumerated().map { offset, name in
+            matchChannel(id: 92_100 + offset, name: name, category: "|US| Sports", added: added)
+        }
+        let index = ChannelMatchIndex(channels: channels, programmes: [:], now: added)
+        let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+        let likelyNames = Set(feeds.filter { $0.tier == .likely }.map(\.channel.name))
+        for bad in badNames {
+            XCTAssertFalse(likelyNames.contains(bad), "Should not be ESPN: \(bad)")
+        }
+        for good in goodNames {
+            XCTAssertTrue(likelyNames.contains(good), "Should be ESPN: \(good)")
+        }
+        XCTAssertEqual(
+            feeds.first { $0.channel.name == "US| ESPN 4K (EVENT ONLY) [SLING]" }?.reason,
+            "National channel carries ESPN"
+        )
+    }
+
+    func testNetworkGamesFindOwnNetworkChannels() {
+        let giants = team("New York Giants", "Giants", "NYG")
+        let lions = team("Detroit Lions", "Lions", "DET")
+        let added = SundaySlateFixture.now
+
+        func likelyNames(for broadcast: String, channelNames: [String]) -> Set<String> {
+            let game = event(
+                id: "own-\(broadcast)",
+                title: "New York Giants at Detroit Lions",
+                start: added,
+                teams: [giants, lions],
+                broadcasts: [broadcast]
+            )
+            let channels = channelNames.enumerated().map { offset, name in
+                matchChannel(id: 92_200 + offset, name: name, category: "|US| Sports", added: added)
+            }
+            let index = ChannelMatchIndex(channels: channels, programmes: [:], now: added)
+            let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+            return Set(feeds.filter { $0.tier == .likely }.map(\.channel.name))
+        }
+
+        XCTAssertTrue(likelyNames(for: "SEC Network", channelNames: ["US| ESPN SEC NETWORK HD (S)"])
+            .contains("US| ESPN SEC NETWORK HD (S)"))
+        XCTAssertTrue(likelyNames(for: "ACC Network", channelNames: ["US| ESPN ACC NETWORK HD (S)"])
+            .contains("US| ESPN ACC NETWORK HD (S)"))
+        let espnu = likelyNames(for: "ESPNU", channelNames: ["US| ESPN U HD (S)", "US| ESPNU HD"])
+        XCTAssertTrue(espnu.contains("US| ESPN U HD (S)"))
+        XCTAssertTrue(espnu.contains("US| ESPNU HD"))
+    }
 }
