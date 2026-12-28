@@ -1,6 +1,25 @@
 import Foundation
 import zlib
 
+enum GuideNamePolicy {
+    static func usesProviderName(tvgID: String?, importedName: String) -> Bool {
+        let trimmedID = tvgID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmedID.isEmpty { return true }
+        if trimmedID.lowercased().hasPrefix("dummy") { return true }
+        return isMatchupName(importedName)
+    }
+
+    private static let matchupPattern = try? NSRegularExpression(
+        pattern: #"(?i)(?:^|[^a-z0-9])(?:vs\.?|v|at|@)(?:[^a-z0-9]|$)"#
+    )
+
+    private static func isMatchupName(_ name: String) -> Bool {
+        guard let matchupPattern else { return false }
+        let range = NSRange(name.startIndex..<name.endIndex, in: name)
+        return matchupPattern.firstMatch(in: name, range: range) != nil
+    }
+}
+
 enum GuideSourceKind: String, Codable, Sendable {
     case localFile
     case remoteURL

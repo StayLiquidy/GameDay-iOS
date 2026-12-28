@@ -26,6 +26,7 @@ private struct BuiltGuideIndexes: Sendable {
     let metadataByStreamID: [Int: GuideChannelMetadata]
     let programmesByChannelID: [String: [GuideProgramme]]
     let channelSearchIndex: [Int: String]
+    let providerNamedStreamIDs: Set<Int>
 }
 
 private actor ProviderCatalogStore {
@@ -117,6 +118,7 @@ final class AppModel: ObservableObject {
     private var guideMetadataByStreamID: [Int: GuideChannelMetadata] = [:]
     private var guideProgrammesByChannelID: [String: [GuideProgramme]] = [:]
     private var channelSearchIndex: [Int: String] = [:]
+    private var guideProviderNamedStreamIDs = Set<Int>()
     private var guideIndexRevision = 0
     private var finalObservedAt: [String: Date] = [:]
     private var liveStatusRefreshing = false
@@ -365,7 +367,8 @@ final class AppModel: ObservableObject {
     }
 
     func displayName(for channel: LiveChannel) -> String {
-        guideMetadataByStreamID[channel.streamID].flatMap { $0.name.nonEmpty } ?? channel.name
+        if guideProviderNamedStreamIDs.contains(channel.streamID) { return channel.name }
+        return guideMetadataByStreamID[channel.streamID].flatMap { $0.name.nonEmpty } ?? channel.name
     }
 
     func displayCategory(for channel: LiveChannel) -> String {
@@ -706,6 +709,7 @@ final class AppModel: ObservableObject {
         guideMetadataByStreamID = [:]
         guideProgrammesByChannelID = [:]
         channelSearchIndex = [:]
+        guideProviderNamedStreamIDs = []
         guideIndexRevision &+= 1
         catalogFetchedAt = nil
         catalogRefreshError = nil
@@ -810,18 +814,25 @@ final class AppModel: ObservableObject {
             let now = Date()
             var searchIndex: [Int: String] = [:]
             searchIndex.reserveCapacity(channels.count)
+            var providerNamedStreamIDs = Set<Int>()
             for channel in channels {
                 let guide = metadata[channel.id]
+                let usesProviderName = guide.map {
+                    GuideNamePolicy.usesProviderName(tvgID: $0.tvgID, importedName: $0.name)
+                } ?? false
+                if usesProviderName { providerNamedStreamIDs.insert(channel.id) }
                 let schedule = guide?.tvgID.flatMap { programmes[$0] } ?? []
                 let nearby = schedule.lazy.filter { $0.stop >= now }.prefix(3)
-                let parts = [channel.name, categoryNames[channel.categoryID ?? ""] ?? "", guide?.name ?? "", guide?.groupTitle ?? ""]
+                let importedName = usesProviderName ? "" : (guide?.name ?? "")
+                let parts = [channel.name, categoryNames[channel.categoryID ?? ""] ?? "", importedName, guide?.groupTitle ?? ""]
                     + nearby.flatMap { [$0.title, $0.subtitle ?? ""] }
                 searchIndex[channel.id] = SportsText.normalize(parts.joined(separator: " "))
             }
             return BuiltGuideIndexes(
                 metadataByStreamID: metadata,
                 programmesByChannelID: programmes,
-                channelSearchIndex: searchIndex
+                channelSearchIndex: searchIndex,
+                providerNamedStreamIDs: providerNamedStreamIDs
             )
         }.value
 
@@ -829,6 +840,7 @@ final class AppModel: ObservableObject {
         guideMetadataByStreamID = built.metadataByStreamID
         guideProgrammesByChannelID = built.programmesByChannelID
         channelSearchIndex = built.channelSearchIndex
+        guideProviderNamedStreamIDs = built.providerNamedStreamIDs
     }
 }
 
