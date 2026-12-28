@@ -160,10 +160,12 @@ actor SportsScheduleClient {
             let competitors = competition["competitors"] as? [[String: Any]] ?? []
             let teams = league.sport == .racing ? [] : competitors.compactMap { item -> SportsTeam? in
                 guard let team = item["team"] as? [String: Any] else { return nil }
+                let rawLocation = (team["location"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
                 return SportsTeam(
                     name: team["displayName"] as? String ?? "",
                     shortName: team["shortDisplayName"] as? String ?? "",
-                    abbreviation: team["abbreviation"] as? String ?? ""
+                    abbreviation: team["abbreviation"] as? String ?? "",
+                    location: rawLocation?.isEmpty == false ? rawLocation : nil
                 )
             }
 

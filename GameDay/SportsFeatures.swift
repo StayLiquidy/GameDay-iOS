@@ -20,6 +20,26 @@ struct SportsTeam: Codable, Hashable, Sendable {
     let name: String
     let shortName: String
     let abbreviation: String
+    let location: String?
+
+    init(name: String, shortName: String, abbreviation: String, location: String? = nil) {
+        self.name = name
+        self.shortName = shortName
+        self.abbreviation = abbreviation
+        self.location = location
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, shortName, abbreviation, location
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        shortName = try container.decodeIfPresent(String.self, forKey: .shortName) ?? ""
+        abbreviation = try container.decodeIfPresent(String.self, forKey: .abbreviation) ?? ""
+        location = try? container.decodeIfPresent(String.self, forKey: .location)
+    }
 }
 
 struct SportsEvent: Identifiable, Codable, Hashable, Sendable {

@@ -36,12 +36,20 @@ private struct TeamAlias: Hashable, Sendable {
 private struct TeamPattern: Sendable {
     let aliases: [TeamAlias]
     let abbreviation: String
+    let isCollege: Bool
+    let hasCollegeInName: Bool
+    let hasUniversityInName: Bool
 
-    init(team: SportsTeam) {
+    init(team: SportsTeam, isCollege: Bool = false) {
         let full = MatchText.tokens(team.name)
         let short = MatchText.tokens(team.shortName)
         let abbreviationTokens = MatchText.tokens(team.abbreviation)
         let abbreviation = abbreviationTokens.first ?? ""
+        let location = MatchText.tokens(team.location ?? "")
+        let nameTokens = full + short + location
+        self.isCollege = isCollege
+        self.hasCollegeInName = nameTokens.contains("college")
+        self.hasUniversityInName = nameTokens.contains("university")
 
         var values = Set<TeamAlias>()
         if !full.isEmpty {
@@ -50,6 +58,9 @@ private struct TeamPattern: Sendable {
         let shortIsLeadingPart = !short.isEmpty && full.count > short.count && Array(full.prefix(short.count)) == short
         if !short.isEmpty {
             values.insert(TeamAlias(tokens: short, requiresFollowerCheck: shortIsLeadingPart))
+        }
+        if isCollege, !location.isEmpty {
+            values.insert(TeamAlias(tokens: location, requiresFollowerCheck: true))
         }
         if short.isEmpty, let last = full.last, full.count > 1 {
             values.insert(TeamAlias(tokens: [last], requiresFollowerCheck: false))
@@ -74,6 +85,17 @@ private struct TeamPattern: Sendable {
         }
         self.aliases = values.filter { !$0.tokens.isEmpty }
         self.abbreviation = abbreviation
+    }
+
+    func allowsSchoolFollower(_ follower: String) -> Bool {
+        guard isCollege else { return false }
+        if follower == "college" {
+            return !hasUniversityInName || hasCollegeInName
+        }
+        if follower == "university" {
+            return !hasCollegeInName || hasUniversityInName
+        }
+        return false
     }
 
     private static let nicknameAliases: [String: [String]] = [
@@ -258,6 +280,7 @@ private enum MatchText {
         guard end < tokens.count else { return true }
         let next = tokens[end]
         if allowedFollowers.contains(next) { return true }
+        if patterns[owner].allowsSchoolFollower(next) { return true }
         if next.contains(where: { $0.isNumber }) { return true }
         for pattern in patterns {
             for otherAlias in pattern.aliases where otherAlias.tokens.first == next {
@@ -450,7 +473,8 @@ struct ChannelMatchIndex: Sendable {
         if event.sport == .ufc {
             return ufcFeeds(for: event, preferredCountries: preferred)
         }
-        let patterns = event.teams.prefix(2).map(TeamPattern.init(team:))
+        let isCollege = event.sport == .ncaaf || event.sport == .ncaab
+        let patterns = event.teams.prefix(2).map { TeamPattern(team: $0, isCollege: isCollege) }
         guard patterns.count >= 2 else {
             return fallbackFeeds(for: event, among: events, preferredCountries: preferredCountries)
         }
