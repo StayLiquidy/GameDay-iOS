@@ -84,7 +84,7 @@ final class AppModel: ObservableObject {
     @Published var smartExcludedStreamIDs = Set<Int>()
     @Published var smartConfig = SmartSelectionConfig.default {
         didSet {
-            defaults.set(try? JSONEncoder().encode(smartConfig), forKey: "smartConfig")
+            persistSmartConfig()
         }
     }
     @Published private(set) var enabledChannelCount = 0
@@ -230,12 +230,17 @@ final class AppModel: ObservableObject {
         scheduleCacheLoaded = true
         let cached = await scheduleStore.load()
         guard !Task.isCancelled else { return }
-        events = cached.events
-        if defaults.integer(forKey: "scheduleWindowVersion") < 2 {
+        if events.isEmpty {
+            events = cached.events
+            if defaults.integer(forKey: "scheduleWindowVersion") < 2 {
+                lastScheduleRefresh = nil
+                defaults.set(2, forKey: "scheduleWindowVersion")
+            } else {
+                lastScheduleRefresh = cached.lastRefresh
+            }
+        } else if defaults.integer(forKey: "scheduleWindowVersion") < 2 {
             lastScheduleRefresh = nil
             defaults.set(2, forKey: "scheduleWindowVersion")
-        } else {
-            lastScheduleRefresh = cached.lastRefresh
         }
         if !channels.isEmpty {
             scheduleFeedMatchesRebuild()
@@ -1028,26 +1033,39 @@ final class AppModel: ObservableObject {
         phase = .connection
     }
 
+    private static let smartConfigMigrationKey = "smartConfigSportsVersion"
+    private static let newSmartSports: Set<Sport> = [.ncaab, .ufc]
+
     private static func loadSmartConfig(defaults: UserDefaults) -> SmartSelectionConfig {
-        guard let data = defaults.data(forKey: "smartConfig"),
-              let decoded = try? JSONDecoder().decode(SmartSelectionConfig.self, from: data) else {
-            return .default
-        }
-        guard decoded.sportsVersion < SmartSelectionConfig.currentSportsVersion else {
+        let savedData = defaults.data(forKey: "smartConfig")
+        let decoded = savedData.flatMap { try? JSONDecoder().decode(SmartSelectionConfig.self, from: $0) } ?? .default
+        guard defaults.integer(forKey: smartConfigMigrationKey) < 1 else {
             return decoded
         }
-        var migrated = decoded
-        migrated.sports.formUnion([.ncaab, .ufc])
-        migrated.sportsVersion = SmartSelectionConfig.currentSportsVersion
-        defaults.set(try? JSONEncoder().encode(migrated), forKey: "smartConfig")
-        return migrated
+        if savedData != nil {
+            var migrated = decoded
+            if !newSmartSports.isSubset(of: migrated.sports) {
+                migrated.sports.formUnion(newSmartSports)
+                defaults.set(try? JSONEncoder().encode(migrated), forKey: "smartConfig")
+            }
+            defaults.set(1, forKey: smartConfigMigrationKey)
+            return migrated
+        }
+        return decoded
+    }
+
+    private func persistSmartConfig() {
+        defaults.set(try? JSONEncoder().encode(smartConfig), forKey: "smartConfig")
+        if !Self.newSmartSports.isSubset(of: smartConfig.sports) {
+            defaults.set(1, forKey: Self.smartConfigMigrationKey)
+        }
     }
 
     private func persistLineupPreferences() {
         defaults.set(Array(disabledCategoryIDs), forKey: "disabledCategoryIDs")
         defaults.set(Array(smartExcludedStreamIDs), forKey: "smartExcludedStreamIDs")
         defaults.set(Array(smartOverrideCategoryIDs).sorted(), forKey: "smartOverrideCategoryIDs")
-        defaults.set(try? JSONEncoder().encode(smartConfig), forKey: "smartConfig")
+        persistSmartConfig()
     }
 
     private func recomputeSmartExclusions(

@@ -119,30 +119,26 @@ struct MatchedFeed: Identifiable, Hashable, Sendable {
 }
 
 struct SmartSelectionConfig: Codable, Equatable, Sendable {
-    static let currentSportsVersion = 1
     static let defaultSports: Set<Sport> = [.nfl, .ncaaf, .ncaab, .ufc, .racing, .nhl, .soccer, .nba]
 
     var countries: Set<String>
     var sports: Set<Sport>
     var keepUnlabeled: Bool
-    var sportsVersion: Int
 
     init(
         countries: Set<String> = ["US", "UK", "CA"],
         sports: Set<Sport> = SmartSelectionConfig.defaultSports,
-        keepUnlabeled: Bool = true,
-        sportsVersion: Int = SmartSelectionConfig.currentSportsVersion
+        keepUnlabeled: Bool = true
     ) {
         self.countries = countries
         self.sports = sports
         self.keepUnlabeled = keepUnlabeled
-        self.sportsVersion = sportsVersion
     }
 
     static let `default` = SmartSelectionConfig()
 
     private enum CodingKeys: String, CodingKey {
-        case countries, sports, keepUnlabeled, sportsVersion
+        case countries, sports, keepUnlabeled
     }
 
     init(from decoder: Decoder) throws {
@@ -150,8 +146,6 @@ struct SmartSelectionConfig: Codable, Equatable, Sendable {
         countries = try container.decodeIfPresent(Set<String>.self, forKey: .countries) ?? ["US", "UK", "CA"]
         sports = try container.decodeIfPresent(Set<Sport>.self, forKey: .sports) ?? SmartSelectionConfig.defaultSports
         keepUnlabeled = try container.decodeIfPresent(Bool.self, forKey: .keepUnlabeled) ?? true
-        // Configs written before NCAAB and UFC existed have no version field.
-        sportsVersion = try container.decodeIfPresent(Int.self, forKey: .sportsVersion) ?? 0
     }
 }
 

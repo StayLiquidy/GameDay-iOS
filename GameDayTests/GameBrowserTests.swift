@@ -40,9 +40,9 @@ final class GameBrowserTests: XCTestCase {
         XCTAssertTrue(SmartSelectionConfig.default.sports.contains(.ncaab))
         XCTAssertTrue(SmartSelectionConfig.default.sports.contains(.ufc))
 
-        // This is the JSON an older build wrote: no new sports and no version field.
-        let oldJSON = #"{"countries":["US"],"sports":["NFL","NBA","Other"],"keepUnlabeled":true}"#
-        defaults.set(Data(oldJSON.utf8), forKey: "smartConfig")
+        // This matches what an older build wrote: no new sports and no marker.
+        let oldConfig = SmartSelectionConfig(countries: ["US"], sports: [.nfl, .nba, .other], keepUnlabeled: true)
+        defaults.set(try JSONEncoder().encode(oldConfig), forKey: "smartConfig")
 
         let model = AppModel(defaults: defaults)
         XCTAssertTrue(model.smartConfig.sports.contains(.ncaab))
