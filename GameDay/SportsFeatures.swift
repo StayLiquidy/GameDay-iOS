@@ -264,7 +264,10 @@ enum SportsClassifier {
     }
 
     static func preview(channels: [LiveChannel], categories: [LiveCategory], config: SmartSelectionConfig) -> SmartSelectionResult {
-        let categoryNames = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
+        let categoryNames = Dictionary(
+            categories.map { ($0.id, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
         var excluded = Set<Int>()
         var totals: [String: (name: String, kept: Int, total: Int, reasons: Set<String>)] = [:]
 
@@ -327,7 +330,10 @@ enum SmartSelectionRefresh {
         categories: [LiveCategory],
         config: SmartSelectionConfig
     ) -> Set<String> {
-        let categoryNames = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
+        let categoryNames = Dictionary(
+            categories.map { ($0.id, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
         var wouldExcludeByCategory: [String: Set<Int>] = [:]
         for channel in channels {
             let categoryID = channel.categoryID ?? ""
@@ -350,7 +356,10 @@ enum SmartSelectionRefresh {
         config: SmartSelectionConfig,
         overriddenCategoryIDs: Set<String>
     ) -> Set<Int> {
-        let categoryNames = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
+        let categoryNames = Dictionary(
+            categories.map { ($0.id, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
         var excluded = Set<Int>()
         for channel in channels {
             let categoryID = channel.categoryID ?? ""

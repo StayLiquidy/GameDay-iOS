@@ -88,6 +88,29 @@ final class CatalogRefreshTests: XCTestCase {
         XCTAssertEqual(empty?.channels, newChannels)
     }
 
+    func testSnapshotRemovesDuplicateCategoriesAndChannelsKeepingFirst() {
+        let categories = [
+            LiveCategory(id: "1", name: "Alpha"),
+            LiveCategory(id: "2", name: "Zebra"),
+            LiveCategory(id: "1", name: "Duplicate Alpha")
+        ]
+        let channels = [
+            LiveChannel(streamID: 11, name: "First Channel", categoryID: "1"),
+            LiveChannel(streamID: 12, name: "Second Channel", categoryID: "2"),
+            LiveChannel(streamID: 11, name: "Duplicate Channel", categoryID: "2")
+        ]
+
+        let snapshot = CatalogSnapshot.build(categories: categories, channels: channels)
+        XCTAssertEqual(snapshot.categories, [
+            LiveCategory(id: "1", name: "Alpha"),
+            LiveCategory(id: "2", name: "Zebra")
+        ])
+        XCTAssertEqual(snapshot.channels.map(\.id), [11, 12])
+        XCTAssertEqual(snapshot.channels.first?.name, "First Channel")
+        XCTAssertEqual(snapshot.categoryNames, ["1": "Alpha", "2": "Zebra"])
+        XCTAssertEqual(snapshot.channelCounts, ["1": 1, "2": 1])
+    }
+
     func testSnapshotSortsAndIndexes() async {
         let categories = [
             LiveCategory(id: "2", name: "Zebra"),

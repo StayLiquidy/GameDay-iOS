@@ -17,10 +17,14 @@ struct CatalogSnapshot: Sendable {
     let searchIndex: [Int: String]
 
     static func build(categories: [LiveCategory], channels: [LiveChannel]) -> CatalogSnapshot {
-        let sortedCategories = categories.sorted {
+        var seenCategoryIDs = Set<String>()
+        let uniqueCategories = categories.filter { seenCategoryIDs.insert($0.id).inserted }
+        let sortedCategories = uniqueCategories.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
-        let sortedChannels = channels.sorted {
+        var seenChannelIDs = Set<Int>()
+        let uniqueChannels = channels.filter { seenChannelIDs.insert($0.id).inserted }
+        let sortedChannels = uniqueChannels.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
         let categoryNames = Dictionary(uniqueKeysWithValues: sortedCategories.map { ($0.id, $0.name) })

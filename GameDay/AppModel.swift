@@ -457,16 +457,19 @@ final class AppModel: ObservableObject {
 
     func matchedFeeds(for event: SportsEvent) async -> [MatchedFeed] {
         let enabled = channels.filter(isChannelEnabled)
-        var names = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
+        var names = Dictionary(
+            categories.map { ($0.id, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
         for channel in enabled where guideMetadataByStreamID[channel.id] != nil {
             names[channel.categoryID ?? ""] = names[channel.categoryID ?? ""] ?? displayCategory(for: channel)
         }
-        let supplemental = Dictionary(uniqueKeysWithValues: enabled.map { channel in
+        let supplemental = Dictionary(enabled.map { channel in
             let relevant = programmes(for: channel).filter {
                 $0.stop >= event.start.addingTimeInterval(-2 * 3600) && $0.start <= event.start.addingTimeInterval(5 * 3600)
             }
             return (channel.id, ([displayName(for: channel), displayCategory(for: channel)] + relevant.flatMap { [$0.title, $0.subtitle ?? "", $0.description ?? ""] }).joined(separator: " "))
-        })
+        }, uniquingKeysWith: { first, _ in first })
         return await Task.detached(priority: .userInitiated) {
             SportsMatcher.feeds(for: event, channels: enabled, categoryNames: names, supplementalText: supplemental)
         }.value

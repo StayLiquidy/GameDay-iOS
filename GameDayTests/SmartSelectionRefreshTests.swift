@@ -134,6 +134,37 @@ final class SmartSelectionRefreshTests: XCTestCase {
         XCTAssertNil(SmartSelectionRefresh.exclusions(channels: channels, categories: [category], input: clearedInput))
     }
 
+    func testDuplicateCategoryIDsUseFirstCategoryName() {
+        let categories = [
+            LiveCategory(id: "1", name: "US: General"),
+            LiveCategory(id: "1", name: "UK: Sports")
+        ]
+        let channels = [LiveChannel(streamID: 35, name: ":Disney+ USA 35", categoryID: "1")]
+
+        XCTAssertEqual(
+            SmartSelectionRefresh.recompute(
+                channels: channels,
+                categories: categories,
+                config: .default,
+                overriddenCategoryIDs: []
+            ),
+            [35]
+        )
+        XCTAssertEqual(
+            SmartSelectionRefresh.inferredOverrides(
+                excluded: [],
+                channels: channels,
+                categories: categories,
+                config: .default
+            ),
+            ["1"]
+        )
+        XCTAssertEqual(
+            SportsClassifier.preview(channels: channels, categories: categories, config: .default).excludedIDs,
+            [35]
+        )
+    }
+
     func testNoSmartSelectionStaysOff() {
         let category = LiveCategory(id: "general", name: "US: General")
         let channels = [LiveChannel(streamID: 35, name: ":Disney+ USA 35", categoryID: "general")]
