@@ -1252,9 +1252,22 @@ final class GameMatcherTests: XCTestCase {
             description: nil,
             iconURL: nil
         )
+        let wParenGuideChannel = matchChannel(id: 93_008, name: "US Sports 2", category: "|US| Sports", added: added)
+        let wParenProgramme = GuideProgramme(
+            channelID: "guide",
+            start: start.addingTimeInterval(-600),
+            stop: start.addingTimeInterval(3600),
+            title: "Duke Blue Devils (W)",
+            subtitle: nil,
+            description: nil,
+            iconURL: nil
+        )
         let guideIndex = ChannelMatchIndex(
-            channels: [guideChannel],
-            programmes: [guideChannel.channel.id: [womensProgramme]],
+            channels: [guideChannel, wParenGuideChannel],
+            programmes: [
+                guideChannel.channel.id: [womensProgramme],
+                wParenGuideChannel.channel.id: [wParenProgramme]
+            ],
             now: added
         )
         XCTAssertTrue(guideIndex.feeds(for: mensGame, among: [mensGame], preferredCountries: ["US"]).isEmpty)
