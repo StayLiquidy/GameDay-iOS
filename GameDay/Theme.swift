@@ -7,6 +7,7 @@ enum GameDayTheme {
     static let purple = Color(red: 0.49, green: 0.32, blue: 0.85)
     static let lightPurple = Color(red: 0.68, green: 0.52, blue: 1.0)
     static let muted = Color(red: 0.58, green: 0.57, blue: 0.64)
+    static let live = Color(red: 1.0, green: 0.42, blue: 0.40)
 }
 
 struct PrimaryButtonStyle: ButtonStyle {

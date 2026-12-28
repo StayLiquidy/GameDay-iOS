@@ -2,19 +2,53 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct MainTabView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var tab = 0
+    @State private var gamesPath = NavigationPath()
+
     var body: some View {
-        TabView {
-            NavigationStack { FindGamesView() }
+        TabView(selection: $tab) {
+            NavigationStack(path: $gamesPath) { FindGamesView() }
                 .tabItem { Label("Find a Game", systemImage: "sportscourt") }
+                .tag(0)
             NavigationStack { CategoriesView() }
                 .tabItem { Label("Categories", systemImage: "square.grid.2x2") }
+                .tag(1)
             NavigationStack { SettingsView() }
                 .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tag(2)
         }
         .toolbarBackground(GameDayTheme.surface, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+#if DEBUG
+        .task {
+            switch DemoScreen.current {
+            case "game": openDemoGame("demo-backups")
+            case "game-nofeed": openDemoGame("demo-nofeed")
+            case "connections", "tvguide": tab = 2
+            default: break
+            }
+        }
+#endif
+    }
+
+#if DEBUG
+    private func openDemoGame(_ id: String) {
+        guard gamesPath.isEmpty, let event = model.events.first(where: { $0.id == id }) else { return }
+        gamesPath.append(event)
+    }
+#endif
+}
+
+#if DEBUG
+/// `--gameday-screen=<name>` opens one screen directly, for simulator screenshots.
+enum DemoScreen {
+    static var current: String? {
+        let prefix = "--gameday-screen="
+        return ProcessInfo.processInfo.arguments.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
     }
 }
+#endif
 
 struct FindGamesView: View {
     private enum BrowserMode: String, CaseIterable, Identifiable {
@@ -23,18 +57,36 @@ struct FindGamesView: View {
         var id: Self { self }
     }
 
+    private struct SectionInputs: Equatable {
+        let events: [SportsEvent]
+        let favorites: Set<FavoriteTeam>
+        let matches: [String: [MatchedFeed]]
+        let finishedVisibility: FinishedGameVisibility
+        let clock: Date
+    }
+
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var search = ""
     @State private var sport: Sport = .all
     @State private var browserMode: BrowserMode = .games
     @State private var displayClock = Date()
+    // Sections are rebuilt only when their inputs change, never while drawing:
+    // a week holds several hundred events.
+    @State private var sections: [GameSection] = []
+    @State private var searchKeys: [String: String] = [:]
+    @State private var shownSections: [GameSection] = []
+    @State private var sports: [Sport] = [.all]
+    @State private var showsFinished = false
 
-    private var filteredEvents: [SportsEvent] {
-        let query = SportsText.normalize(search)
-        return model.visibleEvents(at: displayClock).filter { event in
-            (sport == .all || event.sport == sport) &&
-            (query.isEmpty || SportsText.normalize("\(event.title) \(event.league)").contains(query))
-        }
+    private var sectionInputs: SectionInputs {
+        SectionInputs(
+            events: model.events,
+            favorites: model.favorites,
+            matches: model.feedMatches,
+            finishedVisibility: model.finishedGameVisibility,
+            clock: displayClock
+        )
     }
 
     private var filteredChannels: [LiveChannel] {
@@ -46,74 +98,57 @@ struct FindGamesView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                Picker("Browse", selection: $browserMode) {
-                    ForEach(BrowserMode.allCases) { mode in Text(mode.rawValue).tag(mode) }
-                }
-                .pickerStyle(.segmented)
-            }
-
-            if browserMode == .games {
+        ScrollViewReader { proxy in
+            List {
                 Section {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(Sport.allCases) { item in
-                                Button(item.rawValue) { sport = item }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(sport == item ? GameDayTheme.purple : GameDayTheme.surfaceRaised)
-                            }
-                        }.padding(.vertical, 2)
+                    Picker("Browse", selection: $browserMode) {
+                        ForEach(BrowserMode.allCases) { mode in Text(mode.rawValue).tag(mode) }
                     }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 0))
+                    .pickerStyle(.segmented)
+                    .listRowSeparator(.hidden)
+                    if browserMode == .games && sports.count > 1 { sportChips }
                 }
-            }
 
-            if browserMode == .games {
-                Section("Games") {
-                    if model.schedulesLoading && model.events.isEmpty {
-                        HStack { ProgressView(); Text("Updating sports schedules…").foregroundStyle(.secondary) }
-                    } else if let error = model.scheduleError, model.events.isEmpty {
-                        ContentUnavailableView {
-                            Label("Schedules unavailable", systemImage: "calendar.badge.exclamationmark")
-                        } description: {
-                            Text(error)
-                        } actions: {
-                            Button("Try Again") { Task { await model.refreshSchedules(force: true) } }
-                                .buttonStyle(.borderedProminent)
-                        }
-                    } else if filteredEvents.isEmpty {
-                        ContentUnavailableView("No matching games", systemImage: "sportscourt", description: Text("Try another sport or search."))
-                    } else {
-                        ForEach(filteredEvents) { event in NavigationLink(value: event) { GameRow(event: event) } }
-                    }
-                }
-            } else {
-                Section("Channels") {
-                    if filteredChannels.isEmpty {
-                        Text("No enabled channels match these filters.").foregroundStyle(.secondary)
-                    } else {
-                        ForEach(filteredChannels) { channel in
-                            NavigationLink(value: channel) { ChannelRow(channel: channel) }
-                        }
-                        if filteredChannels.count == 300 {
-                            Text("Showing the first 300 matches. Search to narrow the catalog.").font(.caption).foregroundStyle(.secondary)
+                if browserMode == .games {
+                    games
+                } else {
+                    Section("Channels") {
+                        if filteredChannels.isEmpty {
+                            Text("No enabled channels match these filters.").foregroundStyle(.secondary)
+                        } else {
+                            ForEach(filteredChannels) { channel in
+                                NavigationLink(value: channel) { ChannelRow(channel: channel) }
+                            }
+                            if filteredChannels.count == 300 {
+                                Text("Showing the first 300 matches. Search to narrow the catalog.").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
             }
+            .listStyle(.plain)
+#if DEBUG
+            .task {
+                guard DemoScreen.current == "list-1pm" else { return }
+                try? await Task.sleep(for: .seconds(1))
+                if let section = shownSections.first(where: { $0.events.count >= 8 }) {
+                    proxy.scrollTo(section.events[0].id, anchor: UnitPoint(x: 0, y: 0.09))
+                }
+            }
+#endif
         }
-        .listStyle(.plain)
         .navigationTitle("Find a Game")
         .searchable(text: $search, prompt: "Teams, leagues, channels")
         .refreshable {
             async let schedules: Void = model.refreshSchedules(force: true)
             async let catalog: Void = model.refreshCatalog(force: true)
             _ = await (schedules, catalog)
+            displayClock = Date()
         }
         .navigationDestination(for: SportsEvent.self) { EventWatchView(event: $0) }
         .navigationDestination(for: LiveChannel.self) { WatchView(channel: $0) }
         .task {
+            displayClock = Date()
             await model.refreshSchedules()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(300))
@@ -123,31 +158,113 @@ struct FindGamesView: View {
                 await model.refreshCatalog()
             }
         }
+        .onChange(of: sectionInputs, initial: true) { _, _ in rebuildSections() }
+        .onChange(of: search) { _, _ in filterSections() }
+        .onChange(of: sport) { _, _ in filterSections() }
         .onChange(of: browserMode) { _, mode in
             if mode == .channels { sport = .all }
         }
     }
-}
 
-private struct GameRow: View {
-    @EnvironmentObject private var model: AppModel
-    let event: SportsEvent
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(event.sport.rawValue).font(.caption2.bold()).foregroundStyle(GameDayTheme.lightPurple)
-                .frame(width: 54).padding(.vertical, 7).background(GameDayTheme.purple.opacity(0.18)).clipShape(RoundedRectangle(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(event.title).font(.subheadline.bold()).lineLimit(2)
-                Text(event.timeLabel).font(.caption).foregroundStyle(event.isLive ? .red : .secondary)
-                if model.scoresEnabled, !model.spoilerFree, let score = event.score {
-                    Text(score).font(.caption.bold()).foregroundStyle(GameDayTheme.lightPurple)
+    private var sportChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(sports) { item in
+                    Button { sport = item } label: {
+                        Text(item.rawValue)
+                            .font(.subheadline.weight(sport == item ? .bold : .regular))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .background(sport == item ? GameDayTheme.purple : GameDayTheme.surfaceRaised, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(sport == item ? .isSelected : [])
                 }
             }
-        }.padding(.vertical, 4)
+        }
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 0))
+        .listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder private var games: some View {
+        if model.schedulesLoading && model.events.isEmpty {
+            HStack { ProgressView(); Text("Updating sports schedules…").foregroundStyle(.secondary) }
+        } else if let error = model.scheduleError, model.events.isEmpty {
+            ContentUnavailableView {
+                Label("Schedules unavailable", systemImage: "calendar.badge.exclamationmark")
+            } description: {
+                Text(error)
+            } actions: {
+                Button("Try Again") { Task { await model.refreshSchedules(force: true) } }
+                    .buttonStyle(.borderedProminent).tint(GameDayTheme.purple)
+            }
+        } else if shownSections.isEmpty {
+            ContentUnavailableView("No matching games", systemImage: "sportscourt", description: Text("Try another sport or search, or pull down to refresh."))
+        } else {
+            ForEach(shownSections) { section in
+                let collapsible = GameListFilter.collapsesByDefault(section) && search.isEmpty
+                Section {
+                    if !collapsible || showsFinished {
+                        ForEach(section.events) { event in
+                            NavigationLink(value: event) { GameRow(event: event, showSport: sport == .all) }
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) { FavoriteTeamButtons(event: event) }
+                                .contextMenu { FavoriteTeamButtons(event: event) }
+                        }
+                    }
+                } header: {
+                    sectionHeader(section, collapsible: collapsible)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func sectionHeader(_ section: GameSection, collapsible: Bool) -> some View {
+        Group {
+            if collapsible {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { showsFinished.toggle() }
+                } label: {
+                    HStack {
+                        Text("\(section.title) · \(section.events.count) games")
+                        Spacer()
+                        Image(systemName: showsFinished ? "chevron.up" : "chevron.down")
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showsFinished ? "Expanded" : "Collapsed")
+            } else {
+                Text(section.title).padding(.vertical, 8)
+            }
+        }
+        .font(.headline)
+        .foregroundStyle(GameDayTheme.lightPurple)
+        .textCase(nil)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .background(GameDayTheme.background)
+        .listRowInsets(EdgeInsets())
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func rebuildSections() {
+        sections = model.gameSections(now: max(displayClock, Date()))
+        searchKeys = GameListFilter.searchKeys(sections)
+        sports = GameListFilter.sports(in: sections)
+        if !sports.contains(sport) { sport = .all }
+        filterSections()
+    }
+
+    private func filterSections() {
+        shownSections = GameListFilter.apply(
+            sections, sport: sport, query: SportsText.normalize(search), searchKeys: searchKeys
+        )
     }
 }
 
-private struct ChannelRow: View {
+struct ChannelRow: View {
     @EnvironmentObject private var model: AppModel
     let channel: LiveChannel
     var body: some View {
@@ -278,6 +395,10 @@ struct SmartDisableView: View {
 
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
+#if DEBUG
+    @State private var showsDemoConnections = false
+    @State private var showsDemoGuide = false
+#endif
 
     private var versionLabel: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
@@ -300,6 +421,14 @@ struct SettingsView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         }.navigationTitle("Settings")
+#if DEBUG
+        .navigationDestination(isPresented: $showsDemoConnections) { ConnectionsSettingsView() }
+        .navigationDestination(isPresented: $showsDemoGuide) { TVGuideSettingsView() }
+        .task {
+            showsDemoConnections = DemoScreen.current == "connections"
+            showsDemoGuide = DemoScreen.current == "tvguide"
+        }
+#endif
     }
 }
 
@@ -321,6 +450,27 @@ struct ConnectionsSettingsView: View {
                 LabeledContent("Host", value: model.savedHost)
                 LabeledContent("Channels", value: model.channels.count.formatted())
                 LabeledContent("Categories", value: model.categories.count.formatted())
+            }
+            Section("Channel list") {
+                if let updated = model.catalogFetchedAt {
+                    TimelineView(.periodic(from: .now, by: 60)) { _ in
+                        Text("Channel list updated \(updated.formatted(.relative(presentation: .named)))")
+                    }
+                } else {
+                    Text("Channel list not updated yet")
+                }
+                Button { Task { await model.refreshCatalog(force: true) } } label: {
+                    if model.catalogRefreshing {
+                        HStack(spacing: 8) { ProgressView(); Text("Refreshing channels…") }
+                    } else {
+                        Label("Refresh channels", systemImage: "arrow.clockwise")
+                    }
+                }
+                .disabled(model.catalogRefreshing)
+                if let error = model.catalogRefreshError {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
             }
             Section { Button("Disconnect Provider", role: .destructive) { model.disconnect() } }
         }.navigationTitle("Connections")
@@ -386,9 +536,31 @@ struct TVGuideSettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showingFileImporter = false
     @State private var showingURLImporter = false
+    @State private var refreshingProviderGuide = false
 
     var body: some View {
         List {
+            Section {
+                Text(model.providerGuideStatus)
+                Button {
+                    Task {
+                        refreshingProviderGuide = true
+                        await model.refreshProviderGuide()
+                        refreshingProviderGuide = false
+                    }
+                } label: {
+                    if refreshingProviderGuide {
+                        HStack(spacing: 8) { ProgressView(); Text("Refreshing provider guide…") }
+                    } else {
+                        Label("Refresh provider guide", systemImage: "arrow.clockwise")
+                    }
+                }
+                .disabled(refreshingProviderGuide)
+            } header: {
+                Text("Provider guide")
+            } footer: {
+                Text("Your provider's guide loads by itself on Wi-Fi. EPGenius or other imports are optional.")
+            }
             Section("Sports schedule") {
                 LabeledContent("Last refresh", value: model.lastScheduleRefresh?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
                 Button { Task { await model.refreshSchedules(force: true) } } label: {

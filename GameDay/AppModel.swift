@@ -188,26 +188,7 @@ final class AppModel: ObservableObject {
         }
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--gameday-demo") {
-            categories = [
-                LiveCategory(id: "1", name: "US: NFL Sunday Ticket"),
-                LiveCategory(id: "2", name: "US: College Football"),
-                LiveCategory(id: "3", name: "UK: Sky Sports")
-            ]
-            channels = [
-                LiveChannel(streamID: 1, name: "Baltimore Ravens vs Cincinnati Bengals FHD", categoryID: "1"),
-                LiveChannel(streamID: 2, name: "Michigan Wolverines vs Texas Longhorns HD", categoryID: "2"),
-                LiveChannel(streamID: 3, name: "Sky Sports F1", categoryID: "3")
-            ]
-            let now = Date()
-            events = [
-                SportsEvent(id: "demo-nfl", title: "Baltimore Ravens vs Cincinnati Bengals", sport: .nfl, league: "NFL", start: now, status: "Q3 08:42", state: "in", teams: [SportsTeam(name: "Baltimore Ravens", shortName: "Ravens", abbreviation: "BAL"), SportsTeam(name: "Cincinnati Bengals", shortName: "Bengals", abbreviation: "CIN")], broadcasts: ["CBS"], score: "BAL 17 — CIN 14"),
-                SportsEvent(id: "demo-ncaaf", title: "Michigan Wolverines vs Texas Longhorns", sport: .ncaaf, league: "College Football", start: now.addingTimeInterval(3600), status: "Scheduled", state: "pre", teams: [SportsTeam(name: "Michigan Wolverines", shortName: "Michigan", abbreviation: "MICH"), SportsTeam(name: "Texas Longhorns", shortName: "Texas", abbreviation: "TEX")], broadcasts: ["FOX"], score: nil)
-            ]
-            applyCatalogSnapshot(CatalogSnapshot.build(categories: categories, channels: channels))
-            lastScheduleRefresh = now
-            scheduleCacheLoaded = true
-            phase = .ready
-            scheduleFeedMatchesRebuild()
+            loadDemoData()
         }
 #endif
         if !scheduleCacheLoaded {
@@ -216,6 +197,115 @@ final class AppModel: ObservableObject {
             }
         }
     }
+
+#if DEBUG
+    /// An NFL Sunday with eight 1 PM games, for simulator screenshots. Every
+    /// channel name is made up.
+    private func loadDemoData() {
+        let now = Date()
+        let onePM = Calendar.current.nextDate(
+            after: now, matching: DateComponents(hour: 13, minute: 0), matchingPolicy: .nextTime
+        ) ?? now.addingTimeInterval(4 * 3600)
+
+        func team(_ name: String, _ short: String, _ abbreviation: String) -> SportsTeam {
+            SportsTeam(name: name, shortName: short, abbreviation: abbreviation)
+        }
+        // Home team first, as ESPN lists them.
+        func game(
+            _ id: String, _ away: SportsTeam, _ home: SportsTeam, _ sport: Sport, _ start: Date,
+            _ network: String, state: String = "pre", status: String = "Scheduled", score: String? = nil
+        ) -> SportsEvent {
+            SportsEvent(
+                id: id, title: "\(away.name) at \(home.name)", sport: sport, league: sport.rawValue,
+                start: start, status: status, state: state, teams: [home, away],
+                broadcasts: [network], score: score
+            )
+        }
+
+        let buccaneers = team("Tampa Bay Buccaneers", "Buccaneers", "TB")
+        let falcons = team("Atlanta Falcons", "Falcons", "ATL")
+        let sunday: [(String, SportsTeam, SportsTeam, String)] = [
+            ("demo-backups", buccaneers, falcons, "CBS"),
+            ("demo-2", team("Los Angeles Chargers", "Chargers", "LAC"), team("Miami Dolphins", "Dolphins", "MIA"), "FOX"),
+            ("demo-3", team("Arizona Cardinals", "Cardinals", "ARI"), team("New Orleans Saints", "Saints", "NO"), "FOX"),
+            ("demo-likely", team("New England Patriots", "Patriots", "NE"), team("New York Jets", "Jets", "NYJ"), "CBS"),
+            ("demo-5", team("Carolina Panthers", "Panthers", "CAR"), team("Pittsburgh Steelers", "Steelers", "PIT"), "FOX"),
+            ("demo-6", team("Cleveland Browns", "Browns", "CLE"), team("Baltimore Ravens", "Ravens", "BAL"), "CBS"),
+            ("demo-nofeed", team("Indianapolis Colts", "Colts", "IND"), team("Jacksonville Jaguars", "Jaguars", "JAX"), "CBS"),
+            ("demo-8", team("Houston Texans", "Texans", "HOU"), team("Tennessee Titans", "Titans", "TEN"), "FOX")
+        ]
+        var demoEvents = sunday.map { game($0.0, $0.1, $0.2, .nfl, onePM, $0.3) }
+
+        let lions = team("Detroit Lions", "Lions", "DET")
+        demoEvents.append(game(
+            "demo-favorite", lions, team("Chicago Bears", "Bears", "CHI"), .nfl,
+            onePM.addingTimeInterval(3.5 * 3600), "FOX"
+        ))
+        demoEvents.append(game(
+            "demo-live", team("Green Bay Packers", "Packers", "GB"), team("Minnesota Vikings", "Vikings", "MIN"),
+            .nfl, now.addingTimeInterval(-2 * 3600), "NBC",
+            state: "in", status: "8:42 - 3rd", score: "MIN 17 — GB 14"
+        ))
+        demoEvents.append(SportsEvent(
+            id: "demo-ufc", title: "UFC 999: Sample vs. Example", sport: .ufc, league: "UFC",
+            start: onePM.addingTimeInterval(9 * 3600), status: "Scheduled", state: "pre",
+            teams: [], broadcasts: ["ESPN+"], score: nil
+        ))
+        demoEvents.append(game(
+            "demo-later", team("Dallas Cowboys", "Cowboys", "DAL"), team("Washington Commanders", "Commanders", "WSH"),
+            .nfl, now.addingTimeInterval(52 * 3600), "ESPN"
+        ))
+        let finished: [(SportsTeam, SportsTeam)] = [
+            (team("Boston Celtics", "Celtics", "BOS"), team("New York Knicks", "Knicks", "NY")),
+            (team("Miami Heat", "Heat", "MIA"), team("Orlando Magic", "Magic", "ORL")),
+            (team("Denver Nuggets", "Nuggets", "DEN"), team("Utah Jazz", "Jazz", "UTA")),
+            (team("Phoenix Suns", "Suns", "PHX"), team("Sacramento Kings", "Kings", "SAC")),
+            (team("Dallas Mavericks", "Mavericks", "DAL"), team("Houston Rockets", "Rockets", "HOU")),
+            (team("Toronto Raptors", "Raptors", "TOR"), team("Chicago Bulls", "Bulls", "CHI"))
+        ]
+        for (index, pair) in finished.enumerated() {
+            let id = "demo-final-\(index)"
+            demoEvents.append(game(
+                id, pair.0, pair.1, .nba, now.addingTimeInterval(-4 * 3600), "NBA TV",
+                state: "post", status: "Final", score: "\(pair.1.abbreviation) 110 — \(pair.0.abbreviation) 104"
+            ))
+            finalObservedAt[id] = now.addingTimeInterval(-600)
+        }
+
+        let names = [
+            "Demo Gameday 01: Tampa Bay Buccaneers at Atlanta Falcons FHD",
+            "Demo Sports Max: Buccaneers vs Falcons 4K",
+            "Demo Extra: Tampa Bay Buccaneers @ Atlanta Falcons HD",
+            "Demo Falcons Nation",
+            "Demo Gameday 02: Los Angeles Chargers at Miami Dolphins HD",
+            "Demo Gameday 03: Arizona Cardinals at New Orleans Saints HD",
+            "Demo NFL TEAMS: CBS Jets (WDMO) New York NY",
+            "Demo Gameday 05: Carolina Panthers at Pittsburgh Steelers HD",
+            "Demo Gameday 06: Cleveland Browns at Baltimore Ravens FHD",
+            "Demo Gameday 08: Houston Texans at Tennessee Titans HD",
+            "Demo Gameday 09: Detroit Lions at Chicago Bears FHD",
+            "Demo Gameday 10: Green Bay Packers at Minnesota Vikings FHD",
+            "Demo Fight Night: UFC 999 Sample vs. Example HD"
+        ]
+        categories = [LiveCategory(id: "1", name: "Demo: NFL Sunday")]
+        channels = names.enumerated().map { LiveChannel(streamID: $0.offset + 1, name: $0.element, categoryID: "1") }
+        programmesByStreamID = [
+            1: [GuideProgramme(
+                channelID: "demo-1", start: now.addingTimeInterval(-1800), stop: now.addingTimeInterval(3600),
+                title: "Sunday Kickoff Show", subtitle: nil, description: nil, iconURL: nil
+            )]
+        ]
+        events = demoEvents
+        favorites = [FavoriteTeam(sport: .nfl, name: lions.name)]
+        applyCatalogSnapshot(CatalogSnapshot.build(categories: categories, channels: channels))
+        catalogFetchedAt = now.addingTimeInterval(-12 * 60)
+        providerGuideStatus = "Provider guide · 1,240 programmes · updated today"
+        lastScheduleRefresh = now
+        scheduleCacheLoaded = true
+        phase = .ready
+        scheduleFeedMatchesRebuild()
+    }
+#endif
 
     func loadCachedScheduleIfNeeded() async {
         if let task = scheduleCacheLoadTask {

@@ -62,13 +62,13 @@ final class GamePresentationTests: XCTestCase {
 
     func testFeedStatus() {
         XCTAssertNil(FeedStatus(feeds: nil), "not checked yet")
-        XCTAssertEqual(FeedStatus(feeds: []), .none)
-        XCTAssertEqual(FeedStatus(feeds: [feed(1, .possible)]), .none)
+        XCTAssertEqual(FeedStatus(feeds: []), .noFeed)
+        XCTAssertEqual(FeedStatus(feeds: [feed(1, .possible)]), .noFeed)
         XCTAssertEqual(FeedStatus(feeds: [feed(1, .possible), feed(2, .likely)]), .likely)
         XCTAssertEqual(FeedStatus(feeds: [feed(1, .likely), feed(2, .confirmed)]), .ready)
         XCTAssertEqual(FeedStatus.ready.label, "Feed ready")
         XCTAssertEqual(FeedStatus.likely.label, "Likely feed")
-        XCTAssertEqual(FeedStatus.none.label, "No feed yet")
+        XCTAssertEqual(FeedStatus.noFeed.label, "No feed yet")
     }
 
     // MARK: Time
@@ -112,7 +112,7 @@ final class GamePresentationTests: XCTestCase {
     func testEventWithoutTeamsSpeaksItsTitle() {
         let card = game(title: "UFC 400: Demo vs Sample", sport: .ufc, teams: [], broadcasts: [])
         let sentence = GamePresentation.accessibilityLabel(
-            card, status: .none, showScore: true, favorites: [], now: noon, calendar: calendar
+            card, status: .noFeed, showScore: true, favorites: [], now: noon, calendar: calendar
         )
         XCTAssertEqual(sentence, "UFC 400: Demo vs Sample, 1:00 PM, no feed yet.")
     }

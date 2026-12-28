@@ -329,16 +329,24 @@ struct WatchView: View {
 }
 
 struct EventWatchView: View {
+    private struct FeedInputs: Equatable {
+        let matches: [MatchedFeed]?
+        let catalogFetchedAt: Date?
+    }
+
     @EnvironmentObject private var model: AppModel
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let event: SportsEvent
-    @State private var feeds: [MatchedFeed] = []
-    @State private var selectedFeed: MatchedFeed?
+    @State private var selection = FeedSelection()
     @State private var activeURL: URL?
     @State private var activeEngine: PlaybackEngine?
     @State private var loadingFeeds = true
+    @State private var showsPossible = false
 
     private var fullscreen: Bool { activeURL != nil && verticalSizeClass == .compact }
+    /// Scores and the game clock keep moving after the screen opens.
+    private var current: SportsEvent { model.events.first { $0.id == event.id } ?? event }
 
     var body: some View {
         GeometryReader { geometry in
@@ -354,60 +362,15 @@ struct EventWatchView: View {
                         )
                         .id("\(activeEngine.rawValue)-\(activeURL.absoluteString)")
                     } else {
-                        VStack(spacing: 8) {
-                            Image(systemName: "play.rectangle.fill").font(.system(size: 36)).foregroundStyle(GameDayTheme.lightPurple)
-                            Text(selectedFeed == nil ? "Select a feed below" : "Ready to play").font(.subheadline.bold())
-                        }
+                        poster
                     }
                 }
                 .frame(width: geometry.size.width, height: fullscreen ? geometry.size.height : geometry.size.width * 9 / 16)
 
                 if !fullscreen {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(event.title).font(.headline).lineLimit(2)
-                        HStack {
-                            Text(event.timeLabel).font(.caption).foregroundStyle(event.isLive ? .red : .secondary)
-                            Spacer()
-                            if model.scoresEnabled, let score = event.score { Text(score).font(.caption.bold()).foregroundStyle(GameDayTheme.lightPurple) }
-                        }
-                        if let selectedFeed {
-                            HStack {
-                                Text(model.displayName(for: selectedFeed.channel)).font(.caption).lineLimit(1)
-                                Spacer()
-                                Button(activeURL == nil ? "Play" : "Stop") { activeURL == nil ? play(selectedFeed) : stop() }
-                                    .buttonStyle(.borderedProminent).tint(GameDayTheme.purple)
-                                Button("Next") { playNext() }.buttonStyle(.bordered)
-                            }
-                        }
-                    }
-                    .padding(14)
-
                     List {
-                        Section("Available Feeds · \(feeds.count)") {
-                            if loadingFeeds {
-                                HStack { ProgressView(); Text("Matching provider feeds…").foregroundStyle(.secondary) }
-                            } else if feeds.isEmpty {
-                                ContentUnavailableView("No confirmed feeds", systemImage: "tv.slash", description: Text("A broadcaster name alone is not treated as proof for this game. Try channel search instead."))
-                            } else {
-                                ForEach(feeds) { feed in
-                                    Button { select(feed) } label: {
-                                        HStack(spacing: 12) {
-                                            Image(systemName: selectedFeed?.id == feed.id ? "play.circle.fill" : "play.circle")
-                                                .foregroundStyle(GameDayTheme.lightPurple)
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                Text(model.displayName(for: feed.channel)).font(.subheadline.bold()).foregroundStyle(.primary)
-                                                if let programme = model.currentProgramme(for: feed.channel) {
-                                                    Text("NOW · \(programme.title)").font(.caption).foregroundStyle(GameDayTheme.lightPurple).lineLimit(1)
-                                                }
-                                                Text(feed.reason).font(.caption).foregroundStyle(.secondary)
-                                            }
-                                            Spacer()
-                                            Text(feed.advertisedQuality).font(.caption2.bold()).foregroundStyle(GameDayTheme.lightPurple)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        matchup
+                        feedSections
                     }
                     .listStyle(.plain)
                 }
@@ -419,9 +382,10 @@ struct EventWatchView: View {
         .background(GameDayTheme.background)
         .navigationTitle(event.league)
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            feeds = await model.matchedFeeds(for: event)
-            selectedFeed = feeds.first
+        .task(id: FeedInputs(matches: model.feedMatches[event.id], catalogFetchedAt: model.catalogFetchedAt)) {
+            let feeds = await model.matchedFeeds(for: current)
+            guard !Task.isCancelled else { return }
+            selection.update(feeds)
             loadingFeeds = false
         }
         .onChange(of: activeURL) { _, value in AppOrientation.setPlayerActive(value != nil) }
@@ -431,24 +395,220 @@ struct EventWatchView: View {
         }
     }
 
+    /// The video area before playback: the one Play button on the screen.
+    @ViewBuilder private var poster: some View {
+        if let feed = selection.selected {
+            Button { play(feed) } label: {
+                Label("Play", systemImage: "play.fill")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 36)
+                    .frame(minHeight: 60)
+                    .background(GameDayTheme.purple, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .accessibilityLabel("Play \(model.displayName(for: feed.channel))")
+        } else {
+            VStack(spacing: 8) {
+                if loadingFeeds {
+                    ProgressView()
+                    Text("Checking feeds…")
+                } else {
+                    Image(systemName: "tv.slash").font(.largeTitle).foregroundStyle(GameDayTheme.muted)
+                    Text("Nothing to play yet")
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        }
+    }
+
+    private var matchup: some View {
+        let game = current
+        let teams = GamePresentation.matchup(game)
+        return VStack(alignment: .leading, spacing: 6) {
+            GameTimeLabel(event: game)
+            if teams.count == 2 {
+                ForEach(teams, id: \.name) { team in
+                    teamLine(team, in: game)
+                }
+            } else {
+                Text(game.title)
+                    .font(.title2.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !game.broadcasts.isEmpty {
+                Text("On \(game.broadcasts.joined(separator: ", "))")
+                    .font(.footnote)
+                    .foregroundStyle(GameDayTheme.muted)
+            }
+        }
+        .listRowSeparator(.hidden)
+    }
+
+    private func teamLine(_ team: SportsTeam, in game: SportsEvent) -> some View {
+        let favorite = FavoriteTeam(sport: game.sport, name: team.name)
+        let isFavorite = model.favorites.contains(favorite)
+        return HStack(spacing: 8) {
+            Text(team.name)
+                .font(.title2.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            if model.scoresEnabled, let score = game.score,
+               let points = GamePresentation.teamScore(for: team, in: score) {
+                Text(points).font(.title2.weight(.bold).monospacedDigit())
+            }
+            Button { model.toggleFavorite(favorite) } label: {
+                Image(systemName: isFavorite ? "star.fill" : "star")
+                    .foregroundStyle(isFavorite ? GameDayTheme.lightPurple : GameDayTheme.muted)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("\(isFavorite ? "Unfavorite" : "Favorite") \(GamePresentation.shortName(team))")
+        }
+    }
+
+    @ViewBuilder private var feedSections: some View {
+        if let selected = selection.selected {
+            Section {
+                FeedSummary(feed: selected)
+                if activeURL != nil || selection.next() != nil {
+                    HStack(spacing: 12) {
+                        if activeURL != nil {
+                            Button { stop() } label: {
+                                Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity, minHeight: 32)
+                            }
+                        }
+                        if let next = selection.next() {
+                            Button { select(next) } label: {
+                                Label("Next", systemImage: "forward.fill").frame(maxWidth: .infinity, minHeight: 32)
+                            }
+                            .accessibilityHint("Plays the next feed")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(GameDayTheme.lightPurple)
+                }
+            } header: {
+                header(activeURL == nil ? "Selected feed" : "Playing")
+            }
+        }
+
+        if loadingFeeds {
+            HStack(spacing: 8) { ProgressView(); Text("Matching provider feeds…").foregroundStyle(.secondary) }
+        } else if !selection.feeds.contains(where: { $0.tier != .possible }) {
+            noFeed
+        }
+
+        feedSection("Backups", selection.backups)
+        feedSection("Likely", selection.likely)
+
+        if !selection.possible.isEmpty {
+            Section {
+                if showsPossible {
+                    ForEach(selection.possible) { feedButton($0) }
+                }
+            } header: {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { showsPossible.toggle() }
+                } label: {
+                    HStack {
+                        header("Other Possibilities (\(selection.possible.count))")
+                        Spacer()
+                        Image(systemName: showsPossible ? "chevron.up" : "chevron.down")
+                            .foregroundStyle(GameDayTheme.lightPurple)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showsPossible ? "Expanded" : "Collapsed")
+            }
+        }
+    }
+
+    private var noFeed: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("No feed for this game yet").font(.headline)
+            Text(selection.possible.isEmpty
+                 ? "Providers often name game channels close to kickoff. Refresh the channel list, or search it yourself."
+                 : "Refresh the channel list, search it, or try one of the Other Possibilities below.")
+                .font(.subheadline)
+                .foregroundStyle(GameDayTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { Task { await model.refreshCatalog(force: true) } } label: {
+                Group {
+                    if model.catalogRefreshing {
+                        HStack(spacing: 8) { ProgressView(); Text("Refreshing channels…") }
+                    } else {
+                        Label("Refresh channels", systemImage: "arrow.clockwise")
+                    }
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(GameDayTheme.purple)
+            .disabled(model.catalogRefreshing)
+            NavigationLink {
+                ChannelSearchView(query: GamePresentation.matchup(current).first.map(GamePresentation.shortName) ?? "")
+            } label: {
+                Label("Search channels", systemImage: "magnifyingglass").frame(minHeight: 44)
+            }
+            if let error = model.catalogRefreshError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(GameDayTheme.lightPurple)
+            .textCase(nil)
+    }
+
+    @ViewBuilder private func feedSection(_ title: String, _ feeds: [MatchedFeed]) -> some View {
+        if !feeds.isEmpty {
+            Section {
+                ForEach(feeds) { feedButton($0) }
+            } header: {
+                header(title)
+            }
+        }
+    }
+
+    private func feedButton(_ feed: MatchedFeed) -> some View {
+        Button { select(feed) } label: {
+            HStack(spacing: 12) {
+                FeedSummary(feed: feed)
+                Image(systemName: "play.circle")
+                    .font(.title2)
+                    .foregroundStyle(GameDayTheme.lightPurple)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Plays this feed")
+    }
+
     private func select(_ feed: MatchedFeed) {
-        stop()
-        selectedFeed = feed
+        selection.pick(feed)
         play(feed)
     }
 
     private func play(_ feed: MatchedFeed) {
         stop()
+        selection.commit()
         guard let url = model.streamURL(for: feed.channel) else { return }
         activeEngine = model.playbackEngine
         activeURL = url
-    }
-
-    private func playNext() {
-        guard !feeds.isEmpty else { return }
-        let current = selectedFeed.flatMap { selected in feeds.firstIndex(where: { $0.id == selected.id }) } ?? -1
-        let next = feeds[(current + 1) % feeds.count]
-        select(next)
     }
 
     private func stop() {
