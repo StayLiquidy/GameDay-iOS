@@ -23,7 +23,8 @@ struct MainTabView: View {
 #if DEBUG
         .task {
             switch DemoScreen.current {
-            case "game": openDemoGame("demo-backups")
+            case "game", "game-bottom": openDemoGame("demo-backups")
+            case "game-likely": openDemoGame("demo-likely")
             case "game-nofeed": openDemoGame("demo-nofeed")
             case "connections", "tvguide": tab = 2
             default: break
@@ -129,10 +130,13 @@ struct FindGamesView: View {
             .listStyle(.plain)
 #if DEBUG
             .task {
-                guard DemoScreen.current == "list-1pm" else { return }
+                guard DemoScreen.current?.hasPrefix("list-1pm") == true else { return }
                 try? await Task.sleep(for: .seconds(1))
-                if let section = shownSections.first(where: { $0.events.count >= 8 }) {
-                    proxy.scrollTo(section.events[0].id, anchor: UnitPoint(x: 0, y: 0.09))
+                guard let events = shownSections.first(where: { $0.events.count >= 8 })?.events else { return }
+                if DemoScreen.current == "list-1pm" {
+                    proxy.scrollTo(events[0].id, anchor: UnitPoint(x: 0, y: 0.09))
+                } else {
+                    proxy.scrollTo(events[events.count - 1].id, anchor: .center)
                 }
             }
 #endif
@@ -183,6 +187,7 @@ struct FindGamesView: View {
                 }
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 0))
         .listRowSeparator(.hidden)
     }
@@ -240,6 +245,7 @@ struct FindGamesView: View {
             }
         }
         .font(.headline)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .foregroundStyle(GameDayTheme.lightPurple)
         .textCase(nil)
         .frame(maxWidth: .infinity, alignment: .leading)

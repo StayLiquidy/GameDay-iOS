@@ -285,7 +285,8 @@ final class AppModel: ObservableObject {
             "Demo Gameday 08: Houston Texans at Tennessee Titans HD",
             "Demo Gameday 09: Detroit Lions at Chicago Bears FHD",
             "Demo Gameday 10: Green Bay Packers at Minnesota Vikings FHD",
-            "Demo Fight Night: UFC 999 Sample vs. Example HD"
+            "Demo Fight Night: UFC 999 Sample vs. Example HD",
+            "Demo NFL TEAMS: CBS Falcons (WDMA) Atlanta GA"
         ]
         categories = [LiveCategory(id: "1", name: "Demo: NFL Sunday")]
         channels = names.enumerated().map { LiveChannel(streamID: $0.offset + 1, name: $0.element, categoryID: "1") }

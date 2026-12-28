@@ -337,6 +337,7 @@ struct EventWatchView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     let event: SportsEvent
     @State private var selection = FeedSelection()
     @State private var activeURL: URL?
@@ -368,11 +369,23 @@ struct EventWatchView: View {
                 .frame(width: geometry.size.width, height: fullscreen ? geometry.size.height : geometry.size.width * 9 / 16)
 
                 if !fullscreen {
-                    List {
-                        matchup
-                        feedSections
+                    ScrollViewReader { proxy in
+                        List {
+                            matchup
+                            feedSections
+                        }
+                        .listStyle(.plain)
+                        .listSectionSpacing(.compact)
+#if DEBUG
+                        .task {
+                            guard DemoScreen.current == "game-bottom" else { return }
+                            try? await Task.sleep(for: .seconds(1))
+                            showsPossible = true
+                            try? await Task.sleep(for: .seconds(1))
+                            if let last = selection.possible.last { proxy.scrollTo(last.id, anchor: .center) }
+                        }
+#endif
                     }
-                    .listStyle(.plain)
                 }
             }
         }
@@ -427,7 +440,7 @@ struct EventWatchView: View {
     private var matchup: some View {
         let game = current
         let teams = GamePresentation.matchup(game)
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 2) {
             GameTimeLabel(event: game)
             if teams.count == 2 {
                 ForEach(teams, id: \.name) { team in
@@ -450,11 +463,15 @@ struct EventWatchView: View {
     private func teamLine(_ team: SportsTeam, in game: SportsEvent) -> some View {
         let favorite = FavoriteTeam(sport: game.sport, name: team.name)
         let isFavorite = model.favorites.contains(favorite)
-        return HStack(spacing: 8) {
+        // At the largest sizes the star moves under the name, which then has the full width.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             Text(team.name)
                 .font(.title2.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
             if model.scoresEnabled, let score = game.score,
                let points = GamePresentation.teamScore(for: team, in: score) {
                 Text(points).font(.title2.weight(.bold).monospacedDigit())
@@ -462,7 +479,7 @@ struct EventWatchView: View {
             Button { model.toggleFavorite(favorite) } label: {
                 Image(systemName: isFavorite ? "star.fill" : "star")
                     .foregroundStyle(isFavorite ? GameDayTheme.lightPurple : GameDayTheme.muted)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: 44, minHeight: 44, alignment: typeSize.isAccessibilitySize ? .leading : .center)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
@@ -474,6 +491,7 @@ struct EventWatchView: View {
         if let selected = selection.selected {
             Section {
                 FeedSummary(feed: selected)
+                    .listRowSeparator(.hidden)
                 if activeURL != nil || selection.next() != nil {
                     HStack(spacing: 12) {
                         if activeURL != nil {
@@ -490,6 +508,7 @@ struct EventWatchView: View {
                     }
                     .buttonStyle(.bordered)
                     .tint(GameDayTheme.lightPurple)
+                    .listRowSeparator(.hidden)
                 }
             } header: {
                 header(activeURL == nil ? "Selected feed" : "Playing")

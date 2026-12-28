@@ -11,12 +11,11 @@ struct GameRow: View {
     private var status: FeedStatus? { FeedStatus(feeds: model.feedMatches[event.id]) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            header
+        VStack(alignment: .leading, spacing: 5) {
             matchup
-            if let status { FeedStatusLabel(status: status) }
+            details
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(GamePresentation.accessibilityLabel(
@@ -24,23 +23,41 @@ struct GameRow: View {
         ))
     }
 
-    private var header: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-        return layout {
-            GameTimeLabel(event: event)
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-            let context = ([showSport ? event.sport.rawValue : nil] + [event.broadcasts.joined(separator: ", ")])
-                .compactMap { $0 }
-                .filter { !$0.isEmpty }
-                .joined(separator: "  ")
-            if !context.isEmpty {
-                Text(context)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(GameDayTheme.muted)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+    /// Time, network and feed status share one line when they fit.
+    @ViewBuilder private var details: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                GameTimeLabel(event: event)
+                context
+                if let status { FeedStatusLabel(status: status) }
             }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    GameTimeLabel(event: event)
+                    context
+                    Spacer(minLength: 8)
+                    if let status { FeedStatusLabel(status: status) }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        GameTimeLabel(event: event)
+                        context
+                    }
+                    if let status { FeedStatusLabel(status: status) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var context: some View {
+        let text = ([showSport ? event.sport.rawValue : ""] + [event.broadcasts.joined(separator: ", ")])
+            .filter { !$0.isEmpty }
+            .joined(separator: "  ")
+        if !text.isEmpty {
+            Text(text)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(GameDayTheme.muted)
         }
     }
 
@@ -50,14 +67,9 @@ struct GameRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(teams, id: \.name) { team in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(team.name)
+                        teamName(team)
                             .font(.title3.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
-                        if model.favorites.contains(FavoriteTeam(sport: event.sport, name: team.name)) {
-                            Image(systemName: "star.fill")
-                                .font(.footnote)
-                                .foregroundStyle(GameDayTheme.lightPurple)
-                        }
                         Spacer(minLength: 4)
                         if showScore, let score = event.score,
                            let points = GamePresentation.teamScore(for: team, in: score) {
@@ -71,6 +83,13 @@ struct GameRow: View {
                 .font(.title3.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// The star is part of the text, so it follows the last word when a name wraps.
+    private func teamName(_ team: SportsTeam) -> Text {
+        guard model.favorites.contains(FavoriteTeam(sport: event.sport, name: team.name)) else { return Text(team.name) }
+        let star = Text(Image(systemName: "star.fill")).font(.footnote).foregroundStyle(GameDayTheme.lightPurple)
+        return Text("\(team.name) \(star)")
     }
 }
 
