@@ -1852,4 +1852,90 @@ final class GameMatcherTests: XCTestCase {
             )
         }
     }
+
+    // MARK: - Alternate views
+
+    func testAlternateViewsStayConfirmedAndRankAfterNormalConfirmedFeeds() {
+        let start = SundaySlateFixture.now
+
+        let cavaliers = team("Cleveland Cavaliers", "Cavaliers", "CLE")
+        let celtics = team("Boston Celtics", "Celtics", "BOS")
+        let cleBos = event(
+            id: "cle-bos-alt",
+            title: "Cleveland Cavaliers at Boston Celtics",
+            sport: .nba,
+            league: "NBA",
+            start: start,
+            teams: [cavaliers, celtics],
+            broadcasts: []
+        )
+        let normal = matchChannel(
+            id: 96_001,
+            name: "Cleveland Cavaliers vs Boston Celtics",
+            category: "|US| NBA",
+            added: start
+        )
+        let foreignNormal = matchChannel(
+            id: 96_002,
+            name: "|FR| Cleveland Cavaliers vs Boston Celtics",
+            category: "|FR| NBA",
+            added: start
+        )
+        let altLabels = [
+            "Action Cams CLE vs BOS 4K",
+            "Action Cam CLE vs BOS 4K",
+            "Performance View CLE vs BOS 4K",
+            "Rail Cam CLE vs BOS 4K",
+            "Star Cam CLE vs BOS 4K",
+            "Coaches Film CLE vs BOS 4K",
+            "All 22 CLE vs BOS 4K",
+            "Manningcast CLE vs BOS 4K",
+            "Alt Cast CLE vs BOS 4K",
+            "Altcast CLE vs BOS 4K"
+        ]
+        let altChannels = altLabels.enumerated().map { offset, name in
+            matchChannel(id: 96_100 + offset, name: name, category: "|US| NBA", added: start)
+        }
+        let channels = [normal, foreignNormal] + altChannels
+        let index = ChannelMatchIndex(channels: channels, programmes: [:], now: start)
+        let feeds = index.feeds(for: cleBos, among: [cleBos], preferredCountries: ["US"])
+        let normalIDs = Set([normal.channel.id, foreignNormal.channel.id])
+        let altIDs = Set(altChannels.map(\.channel.id))
+        XCTAssertEqual(Set(feeds.filter { $0.tier == .confirmed }.map(\.channel.id)), normalIDs.union(altIDs))
+        XCTAssertEqual(feeds.prefix(2).map(\.channel.id), [normal.channel.id, foreignNormal.channel.id])
+        XCTAssertEqual(Set(feeds.dropFirst(2).map(\.channel.id)), altIDs)
+        XCTAssertTrue(feeds.allSatisfy { $0.tier == .confirmed })
+
+        let timberwolves = team("Minnesota Timberwolves", "Timberwolves", "MIN")
+        let nuggets = team("Denver Nuggets", "Nuggets", "DEN")
+        let minDen = event(
+            id: "min-den-alt",
+            title: "Minnesota Timberwolves at Denver Nuggets",
+            sport: .nba,
+            league: "NBA",
+            start: start,
+            teams: [timberwolves, nuggets],
+            broadcasts: []
+        )
+        let normalMinDen = matchChannel(
+            id: 96_200,
+            name: "Minnesota Timberwolves vs Denver Nuggets",
+            category: "|US| NBA",
+            added: start
+        )
+        let performanceView = matchChannel(
+            id: 96_201,
+            name: "Performance View MIN vs DEN FHD",
+            category: "|US| NBA",
+            added: start
+        )
+        let minDenIndex = ChannelMatchIndex(
+            channels: [performanceView, normalMinDen],
+            programmes: [:],
+            now: start
+        )
+        let minDenFeeds = minDenIndex.feeds(for: minDen, among: [minDen], preferredCountries: ["US"])
+        XCTAssertEqual(minDenFeeds.map(\.channel.id), [normalMinDen.channel.id, performanceView.channel.id])
+        XCTAssertEqual(minDenFeeds.first { $0.channel.id == performanceView.channel.id }?.tier, .confirmed)
+    }
 }
