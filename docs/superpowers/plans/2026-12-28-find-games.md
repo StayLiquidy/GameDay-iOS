@@ -17,7 +17,7 @@
 - No whole-catalog work (about 39,000 channels) on the main actor.
 - The Xcode project lists files explicitly: a new Swift file needs PBXBuildFile, PBXFileReference, group and Sources entries, following the existing `A1…`/`B1…` ID pattern.
 - Saved login, disabled categories and guide sources must survive the update. Old cached JSON must still decode.
-- Red/green TDD; commit after each task. Never push to `origin`.
+- Red/green TDD; commit after each task. Workers never push to `origin`; the coordinator publishes.
 
 ## Review Focus
 1. Provider answers with an empty or failed list: the current list stays (Task 1).
@@ -53,6 +53,17 @@
 
 - [ ] Failing tests: `testRelabeledSlotBecomesIncluded` (":Disney+ USA 35" excluded; relabeled "NFL: Giants vs Lions" included), `testReenabledCategoryStaysIncluded`, `testOverridesInferredFromSavedState` (a category the config would exclude but with no excluded IDs is an override; one with excluded IDs is not), `testNoSmartSelectionStaysOff` (empty saved exclusions: nothing becomes excluded).
 - [ ] Run; expect failure. Implement: persist `smartOverrideCategoryIDs`; infer once from the pre-refresh catalog when the key is absent; `setCategory(enabled: true)` adds an override; applying a new Smart Disable clears overrides; undo restores the previous overrides too. Compute off the main actor.
+- [ ] Full suite passes. Commit.
+
+### Task 2b: Imported playlists never freeze event names
+**Why:** a saved curated playlist stores a name for every channel, and that name currently replaces the provider's. In a real October playlist, 805 of 806 matchup names (such as `NFL | 05 - 1pm Bengals at Dolphins`) sat under placeholder guide IDs (`dummy-4841`). They stay wrong until the playlist is imported again.
+
+**Files:** Modify `GameDay/GuideService.swift`, `GameDay/AppModel.swift`. Create `GameDayTests/GuideNamePolicyTests.swift`.
+
+**Produces:** `enum GuideNamePolicy { static func usesProviderName(tvgID: String?, importedName: String) -> Bool }`
+
+- [ ] Failing tests: `testPlaceholderIDUsesProviderName` (`dummy-4841`, `DUMMY-1`), `testMissingIDUsesProviderName` (nil, empty), `testMatchupNameUsesProviderName` (`NCAAF 01: NC State at Wake Forest 7:30pm` with ID `ESPN(ESPN).us`; also `vs`, `vs.`, `v`, ` @ `), `testOrdinaryChannelKeepsImportedName` (`nflnetwork.us` / `NFL Network`; `WANF` station name).
+- [ ] Implement. When true: `displayName(for:)`, the search index and the text used for matching take the provider's live name and never the imported one. Imported logo and group still apply. The policy result is computed off the main actor with the guide indexes.
 - [ ] Full suite passes. Commit.
 
 ---
@@ -147,4 +158,4 @@
 ## Final verification
 - [ ] Full suite and an unsigned Release archive on the Mac.
 - [ ] Whole-branch review against the spec.
-- [ ] Owner tests on the phone before any version bump, tag or push to `origin`.
+- [ ] After each phase passes review, the coordinator raises the version and build, pushes `main` and a version-only tag, and confirms the published feed, so the owner can test through FlareStore.

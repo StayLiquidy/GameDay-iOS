@@ -9,6 +9,7 @@ On an NFL Sunday with many 1 PM ET kickoffs, some games are easy to find and oth
 - Matches of equal confidence sort alphabetically, so foreign and finished feeds outrank the US one.
 - 1,262 of 2,069 dated labels are from before Dec 26. The app ignores dates.
 - Three-letter abbreviations match unrelated text: "CAR -" (Caribbean) made 374 one-team rows for one Panthers game.
+- A saved curated playlist (EPGenius) overrides provider names. In the October copy, 752 names advertise a matchup and only 203 still resemble today's label. Its guide file is rebuilt every four hours, but event channels use placeholder IDs with no real listings.
 - The provider's XMLTV guide (about 2,700 channels) and ESPN's listed networks are unused.
 
 ## Goals
@@ -18,7 +19,7 @@ On an NFL Sunday with many 1 PM ET kickoffs, some games are easy to find and oth
 4. Live and imminent games, and favorite teams, are reachable without scrolling or searching.
 
 ## Non-goals
-Any server component; stream probing (the account allows one connection); player changes; publishing a release without the owner's approval.
+Any server component; stream probing (the account allows one connection); player changes.
 
 ## Anti-goals
 Typing or launch freezes; losing the login or category choices; confident wrong matches.
@@ -42,9 +43,12 @@ Within a tier: preferred country, then English, then advertised quality, then na
 
 **Numbered channels** show the current game ("NFL 16 · Giants at Lions") or "NFL 01 · No game assigned".
 
-**Provider guide** is used automatically below any imported guide. Automatic downloads happen on Wi-Fi only, at most every 12 hours; manual refresh works on any network.
+**Provider guide** comes from the same login the user already entered, so any Xtream provider gets its own guide with no list to maintain. It is used automatically below any imported guide. Imported playlists become optional: they still add names, logos and listings for ordinary channels, but never name event channels. Automatic downloads happen on Wi-Fi only, at most every 12 hours; manual refresh works on any network.
 
 **Browsing.** Sections: Favorites, Live Now, Starting Soon (three hours), then by kickoff time. Rows show whether a feed was found. A game opens with its best feed selected, backups below, and Other Possibilities collapsed. Adds men's college basketball and UFC.
+
+## Releases
+Each phase that passes review is published to the public GitHub repository as a normal version, so the owner can test it through FlareStore.
 
 ## Constraints
 iOS 17.0, Swift 6, no new dependencies, lilac/dark gray theme, ESPN remains the only source of game listings. No credentials or provider names in code, tests or docs. Existing player behavior is untouched.
