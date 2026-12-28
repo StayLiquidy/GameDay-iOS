@@ -22,6 +22,9 @@
 		A10000000000000000000021 /* GuideNamePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000021 /* GuideNamePolicyTests.swift */; };
 		A10000000000000000000022 /* ChannelLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000022 /* ChannelLabel.swift */; };
 		A10000000000000000000023 /* ChannelLabelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000023 /* ChannelLabelTests.swift */; };
+		A10000000000000000000024 /* GameMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000024 /* GameMatcher.swift */; };
+		A10000000000000000000025 /* GameMatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* GameMatcherTests.swift */; };
+		A10000000000000000000026 /* SundaySlateFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* SundaySlateFixture.swift */; };
 		A10000000000000000000011 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* Assets.xcassets */; };
 		A10000000000000000000012 /* SportsFeatures.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* SportsFeatures.swift */; };
 		A10000000000000000000013 /* ScheduleService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* ScheduleService.swift */; };
@@ -56,6 +59,9 @@
 		B10000000000000000000021 /* GuideNamePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideNamePolicyTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000022 /* ChannelLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelLabel.swift; sourceTree = "<group>"; };
 		B10000000000000000000023 /* ChannelLabelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelLabelTests.swift; sourceTree = "<group>"; };
+		B10000000000000000000024 /* GameMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameMatcher.swift; sourceTree = "<group>"; };
+		B10000000000000000000025 /* GameMatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameMatcherTests.swift; sourceTree = "<group>"; };
+		B10000000000000000000026 /* SundaySlateFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SundaySlateFixture.swift; sourceTree = "<group>"; };
 		B10000000000000000000011 /* GameDay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GameDay.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000012 /* GameDayTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GameDayTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -113,6 +119,7 @@
 				B10000000000000000000017 /* GuideService.swift */,
 				B10000000000000000000018 /* CatalogRefresh.swift */,
 				B10000000000000000000022 /* ChannelLabel.swift */,
+				B10000000000000000000024 /* GameMatcher.swift */,
 			);
 			path = GameDay;
 			sourceTree = "<group>";
@@ -125,6 +132,8 @@
 				B10000000000000000000020 /* SmartSelectionRefreshTests.swift */,
 				B10000000000000000000021 /* GuideNamePolicyTests.swift */,
 				B10000000000000000000023 /* ChannelLabelTests.swift */,
+				B10000000000000000000025 /* GameMatcherTests.swift */,
+				B10000000000000000000026 /* SundaySlateFixture.swift */,
 			);
 			path = GameDayTests;
 			sourceTree = "<group>";
@@ -257,6 +266,7 @@
 				A10000000000000000000017 /* GuideService.swift in Sources */,
 				A10000000000000000000018 /* CatalogRefresh.swift in Sources */,
 				A10000000000000000000022 /* ChannelLabel.swift in Sources */,
+				A10000000000000000000024 /* GameMatcher.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -269,6 +279,8 @@
 				A10000000000000000000020 /* SmartSelectionRefreshTests.swift in Sources */,
 				A10000000000000000000021 /* GuideNamePolicyTests.swift in Sources */,
 				A10000000000000000000023 /* ChannelLabelTests.swift in Sources */,
+				A10000000000000000000025 /* GameMatcherTests.swift in Sources */,
+				A10000000000000000000026 /* SundaySlateFixture.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

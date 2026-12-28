@@ -150,7 +150,7 @@ enum ChannelLabelParser {
 
     static func parse(_ name: String, labelUpdatedAt: Date?, now: Date) -> ChannelLabel {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasEnded = endedRegex.firstMatch(in: trimmed) != nil
+        let hasEnded = isEnded(trimmed)
         var working = trimmed
         var slot: ChannelSlot?
 
@@ -159,21 +159,24 @@ enum ChannelLabelParser {
             working = extracted.remainder.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
+        var workingLower = working.lowercased()
         var isPlaceholder = false
-        if working.range(of: "no scheduled event", options: [.caseInsensitive]) != nil {
+        if workingLower.contains("no scheduled event") {
             isPlaceholder = true
             working = ""
+            workingLower = ""
         }
 
         var date: LabelDate?
-        if !working.isEmpty, let extraction = extractDate(from: working, labelUpdatedAt: labelUpdatedAt, now: now) {
+        if !working.isEmpty, let extraction = extractDate(from: working, lower: workingLower, labelUpdatedAt: labelUpdatedAt, now: now) {
             date = extraction.date
             if let range = Range(extraction.range, in: working) {
                 working = working.replacingCharacters(in: range, with: " ")
+                workingLower = working.lowercased()
             }
         }
 
-        let cleaned = cleanEventText(working)
+        let cleaned = working.isEmpty ? "" : cleanEventText(working, lower: workingLower)
         let eventText = cleaned.isEmpty ? nil : cleaned
         if eventText == nil && slot != nil {
             isPlaceholder = true
@@ -189,12 +192,27 @@ enum ChannelLabelParser {
         )
     }
 
+    private static func isEnded(_ text: String) -> Bool {
+        guard text.count >= 3, text.prefix(3).lowercased() == "end" else { return false }
+        return endedRegex.firstMatch(in: text) != nil
+    }
+
     private static func extractSlot(from text: String) -> (slot: ChannelSlot, remainder: String)? {
-        let prefixPatterns: [(CompiledRegex, Int, Int, Int)] = [
-            (slotPipeFirst, 1, 2, 3),
-            (slotPipeLast, 1, 2, 3),
-            (slotColonPrefix, 1, 2, 3)
-        ]
+        if text.contains("|") {
+            let pipePatterns: [(CompiledRegex, Int, Int, Int)] = [
+                (slotPipeFirst, 1, 2, 3),
+                (slotPipeLast, 1, 2, 3)
+            ]
+            for (regex, seriesGroup, numberGroup, remainderGroup) in pipePatterns {
+                guard let match = regex.firstMatch(in: text),
+                      let series = group(match, seriesGroup, in: text),
+                      let numberText = group(match, numberGroup, in: text),
+                      let number = Int(numberText),
+                      let remainder = group(match, remainderGroup, in: text) else { continue }
+                return (ChannelSlot(series: collapseSpaces(series), number: number), remainder)
+            }
+        }
+        guard text.contains(":") else { return nil }
         // A trailing " :Series NN" suffix must win over a prefix colon slot so a
         // date such as "Dec 28 :FOX ONE 01" is not read as series "…Dec", 28.
         if let match = slotColonSuffix.firstMatch(in: text),
@@ -209,22 +227,23 @@ enum ChannelLabelParser {
                 return (ChannelSlot(series: collapseSpaces(series), number: number), remainder)
             }
         }
-        for (regex, seriesGroup, numberGroup, remainderGroup) in prefixPatterns {
-            guard let match = regex.firstMatch(in: text),
-                  let series = group(match, seriesGroup, in: text),
-                  let numberText = group(match, numberGroup, in: text),
-                  let number = Int(numberText),
-                  let remainder = group(match, remainderGroup, in: text) else { continue }
+        if let match = slotColonPrefix.firstMatch(in: text),
+           let series = group(match, 1, in: text),
+           let numberText = group(match, 2, in: text),
+           let number = Int(numberText),
+           let remainder = group(match, 3, in: text) {
             return (ChannelSlot(series: collapseSpaces(series), number: number), remainder)
         }
         return nil
     }
 
-    private static func extractDate(from text: String, labelUpdatedAt: Date?, now: Date) -> DateMatch? {
+    private static let monthAbbreviations = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+    private static func extractDate(from text: String, lower: String, labelUpdatedAt: Date?, now: Date) -> DateMatch? {
         let reference = labelUpdatedAt ?? now
         var candidates: [DateMatch] = []
 
-        if let match = isoDateRegex.firstMatch(in: text),
+        if text.contains("-"), let match = isoDateRegex.firstMatch(in: text),
            let yearText = group(match, 1, in: text), let year = Int(yearText),
            let monthText = group(match, 2, in: text), let month = Int(monthText),
            let dayText = group(match, 3, in: text), let day = Int(dayText) {
@@ -236,26 +255,27 @@ enum ChannelLabelParser {
                    let date = utcDate(year: year, month: month, day: day, hour: time.hour, minute: time.minute, second: time.second) {
                     candidates.append(DateMatch(date: .instantAsUTC(date), range: match.range(at: 0)))
                 }
-            } else if let date = utcDate(year: year, month: month, day: day, hour: 0, minute: 0, second: 0) {
-                _ = date
+            } else if utcDate(year: year, month: month, day: day, hour: 0, minute: 0, second: 0) != nil {
                 candidates.append(DateMatch(date: .day(year: year, month: month, day: day), range: match.range(at: 0)))
             }
         }
 
-        if let match = monthFirstRegex.firstMatch(in: text),
-           let monthText = group(match, 1, in: text),
-           let month = monthNumbers[monthText.lowercased()],
-           let dayText = group(match, 2, in: text), let day = Int(dayText),
-           let dateMatch = buildMonthDayDate(match, month: month, day: day, hourGroup: 3, minuteGroup: 4, secondGroup: 5, meridiemGroup: 6, in: text, reference: reference) {
-            candidates.append(dateMatch)
-        }
+        if monthAbbreviations.contains(where: { lower.contains($0) }) {
+            if let match = monthFirstRegex.firstMatch(in: text),
+               let monthText = group(match, 1, in: text),
+               let month = monthNumbers[monthText.lowercased()],
+               let dayText = group(match, 2, in: text), let day = Int(dayText),
+               let dateMatch = buildMonthDayDate(match, month: month, day: day, hourGroup: 3, minuteGroup: 4, secondGroup: 5, meridiemGroup: 6, in: text, reference: reference) {
+                candidates.append(dateMatch)
+            }
 
-        if let match = dayFirstRegex.firstMatch(in: text),
-           let dayText = group(match, 1, in: text), let day = Int(dayText),
-           let monthText = group(match, 2, in: text),
-           let month = monthNumbers[monthText.lowercased()],
-           let dateMatch = buildMonthDayDate(match, month: month, day: day, hourGroup: 3, minuteGroup: 4, secondGroup: 5, meridiemGroup: 6, in: text, reference: reference) {
-            candidates.append(dateMatch)
+            if let match = dayFirstRegex.firstMatch(in: text),
+               let dayText = group(match, 1, in: text), let day = Int(dayText),
+               let monthText = group(match, 2, in: text),
+               let month = monthNumbers[monthText.lowercased()],
+               let dateMatch = buildMonthDayDate(match, month: month, day: day, hourGroup: 3, minuteGroup: 4, secondGroup: 5, meridiemGroup: 6, in: text, reference: reference) {
+                candidates.append(dateMatch)
+            }
         }
 
         return candidates.min { left, right in
@@ -334,21 +354,53 @@ enum ChannelLabelParser {
         return date
     }
 
-    private static func cleanEventText(_ text: String) -> String {
+    private static func cleanEventText(_ text: String, lower: String) -> String {
         var value = text
-        value = emptyParensRegex.replacingMatches(in: value, with: " ")
-        value = leadingMarkerRegex.replacingMatches(in: value, with: "")
-        value = leadingSportRegex.replacingMatches(in: value, with: "")
-        value = leadingTimeRegex.replacingMatches(in: value, with: "")
-        value = trailingTimeRegex.replacingMatches(in: value, with: "")
-        value = whitespaceRegex.replacingMatches(in: value, with: " ")
+        var changed = false
+        if value.contains("("), value.contains(")") {
+            let replaced = emptyParensRegex.replacingMatches(in: value, with: " ")
+            if replaced != value { value = replaced; changed = true }
+        }
+        if value.contains("|") {
+            let trimmedLower = lower.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedLower.hasPrefix("live") || trimmedLower.hasPrefix("next") || trimmedLower.hasPrefix("end") {
+                let replaced = leadingMarkerRegex.replacingMatches(in: value, with: "")
+                if replaced != value { value = replaced; changed = true }
+            }
+        }
+        if value.contains(":") {
+            let replaced = leadingSportRegex.replacingMatches(in: value, with: "")
+            if replaced != value { value = replaced; changed = true }
+        }
+        if value.contains(":") || lower.contains("am") || lower.contains("pm") {
+            let lead = leadingTimeRegex.replacingMatches(in: value, with: "")
+            if lead != value { value = lead; changed = true }
+            let trail = trailingTimeRegex.replacingMatches(in: value, with: "")
+            if trail != value { value = trail; changed = true }
+        }
+        if value.contains("  ") || value.contains("\n") || value.contains("\t") {
+            let collapsed = whitespaceRegex.replacingMatches(in: value, with: " ")
+            if collapsed != value { value = collapsed; changed = true }
+        }
         value = value.trimmingCharacters(in: CharacterSet(charactersIn: " \t\n\r|@,:;-–—"))
 
         // Leading markers and sport prefixes can sit ahead of each other.
-        value = leadingMarkerRegex.replacingMatches(in: value, with: "")
-        value = leadingSportRegex.replacingMatches(in: value, with: "")
-        value = whitespaceRegex.replacingMatches(in: value, with: " ")
-        return value.trimmingCharacters(in: CharacterSet(charactersIn: " \t\n\r|@,:;-–—"))
+        if changed {
+            if value.contains("|") {
+                let lowered = value.lowercased()
+                if lowered.hasPrefix("live") || lowered.hasPrefix("next") || lowered.hasPrefix("end") {
+                    value = leadingMarkerRegex.replacingMatches(in: value, with: "")
+                }
+            }
+            if value.contains(":") {
+                value = leadingSportRegex.replacingMatches(in: value, with: "")
+            }
+            if value.contains("  ") {
+                value = whitespaceRegex.replacingMatches(in: value, with: " ")
+            }
+            return value.trimmingCharacters(in: CharacterSet(charactersIn: " \t\n\r|@,:;-–—"))
+        }
+        return value
     }
 
     private static func collapseSpaces(_ text: String) -> String {

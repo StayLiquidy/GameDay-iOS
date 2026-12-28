@@ -100,6 +100,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var catalogRefreshing = false
     @Published private(set) var catalogFetchedAt: Date?
     @Published private(set) var catalogRefreshError: String?
+    @Published private(set) var feedMatches: [String: [MatchedFeed]] = [:]
 
     private let keychain = KeychainStore(service: "com.gameday.ios.provider")
     private let catalogStore = ProviderCatalogStore()
@@ -119,6 +120,9 @@ final class AppModel: ObservableObject {
     private var channelSearchIndex: [Int: String] = [:]
     private var guideProviderNamedStreamIDs = Set<Int>()
     private var guideIndexRevision = 0
+    private var matchIndex: ChannelMatchIndex?
+    private var matchIndexRevision = 0
+    private var matchRebuildTask: Task<Void, Never>?
     private var finalObservedAt: [String: Date] = [:]
     private var liveStatusRefreshing = false
 
@@ -190,6 +194,7 @@ final class AppModel: ObservableObject {
             applyCatalogSnapshot(CatalogSnapshot.build(categories: categories, channels: channels))
             lastScheduleRefresh = now
             phase = .ready
+            scheduleFeedMatchesRebuild()
         }
 #endif
     }
@@ -220,6 +225,7 @@ final class AppModel: ObservableObject {
             await inferSmartOverridesIfNeeded()
             guard credentials == self.credentials else { return }
             phase = .ready
+            scheduleFeedMatchesRebuild()
             Task {
                 await loadGuideState()
                 await refreshGuidesIfNeeded()
@@ -364,6 +370,7 @@ final class AppModel: ObservableObject {
         }
         catalogFetchedAt = fetchedAt
         catalogRefreshError = nil
+        scheduleFeedMatchesRebuild()
         return true
     }
 
@@ -376,6 +383,11 @@ final class AppModel: ObservableObject {
     }
 
     func displayName(for channel: LiveChannel) -> String {
+        let now = Date()
+        let label = ChannelLabelParser.parse(channel.name, labelUpdatedAt: channel.labelUpdatedAt, now: now)
+        if let slotName = label.slotDisplayName(labelUpdatedAt: channel.labelUpdatedAt, now: now) {
+            return slotName
+        }
         if guideProviderNamedStreamIDs.contains(channel.streamID) { return channel.name }
         return guideMetadataByStreamID[channel.streamID].flatMap { $0.name.nonEmpty } ?? channel.name
     }
@@ -419,12 +431,14 @@ final class AppModel: ObservableObject {
         }
         persistLineupPreferences()
         rebuildEnabledChannelCount()
+        scheduleFeedMatchesRebuild()
     }
 
     func setAllCategories(enabled: Bool) {
         disabledCategoryIDs = enabled ? [] : Set(categories.map(\.id))
         persistLineupPreferences()
         rebuildEnabledChannelCount()
+        scheduleFeedMatchesRebuild()
     }
 
     func previewSmartSelection(_ config: SmartSelectionConfig) async -> SmartSelectionResult {
@@ -443,6 +457,7 @@ final class AppModel: ObservableObject {
         smartSelectionState = transition.state
         persistLineupPreferences()
         rebuildEnabledChannelCount()
+        scheduleFeedMatchesRebuild()
     }
 
     func undoSmartSelection() {
@@ -451,6 +466,7 @@ final class AppModel: ObservableObject {
         previousSmartSelection = nil
         persistLineupPreferences()
         rebuildEnabledChannelCount()
+        scheduleFeedMatchesRebuild()
     }
 
     private var smartSelectionState: SmartSelectionState {
@@ -469,23 +485,83 @@ final class AppModel: ObservableObject {
     }
 
     func matchedFeeds(for event: SportsEvent) async -> [MatchedFeed] {
-        let enabled = channels.filter(isChannelEnabled)
-        var names = Dictionary(
-            categories.map { ($0.id, $0.name) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        for channel in enabled where guideMetadataByStreamID[channel.id] != nil {
-            names[channel.categoryID ?? ""] = names[channel.categoryID ?? ""] ?? displayCategory(for: channel)
-        }
-        let supplemental = Dictionary(enabled.map { channel in
-            let relevant = programmes(for: channel).filter {
-                $0.stop >= event.start.addingTimeInterval(-2 * 3600) && $0.start <= event.start.addingTimeInterval(5 * 3600)
-            }
-            return (channel.id, ([displayName(for: channel), displayCategory(for: channel)] + relevant.flatMap { [$0.title, $0.subtitle ?? "", $0.description ?? ""] }).joined(separator: " "))
-        }, uniquingKeysWith: { first, _ in first })
+        if let cached = feedMatches[event.id] { return cached }
+        await matchRebuildTask?.value
+        if let cached = feedMatches[event.id] { return cached }
+        guard let index = matchIndex else { return [] }
+        let allEvents = events
+        let preferred = smartConfig.countries
         return await Task.detached(priority: .userInitiated) {
-            SportsMatcher.feeds(for: event, channels: enabled, categoryNames: names, supplementalText: supplemental)
+            index.feeds(for: event, among: allEvents, preferredCountries: preferred)
         }.value
+    }
+
+    private func scheduleFeedMatchesRebuild() {
+        matchIndexRevision &+= 1
+        let revision = matchIndexRevision
+        let channelsSnapshot = channels
+        let categoriesSnapshot = categories
+        let categoryNamesSnapshot = categoryNames
+        let guideMetadataSnapshot = guideMetadataByStreamID
+        let guideProgrammesSnapshot = guideProgrammesByChannelID
+        let providerNamedSnapshot = guideProviderNamedStreamIDs
+        let disabledSnapshot = disabledCategoryIDs
+        let smartExcludedSnapshot = smartExcludedStreamIDs
+        let eventsSnapshot = events
+        let preferredSnapshot = smartConfig.countries
+        let now = Date()
+        let visible = visibleEvents(at: now)
+        let feedEventIDs = Set(visible.filter {
+            $0.isLive || ($0.start >= now && $0.start <= now.addingTimeInterval(24 * 3600))
+        }.map(\.id))
+
+        matchRebuildTask?.cancel()
+        let task = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                let enabled = channelsSnapshot.filter {
+                    !disabledSnapshot.contains($0.categoryID ?? "") && !smartExcludedSnapshot.contains($0.id)
+                }
+                var matchChannels: [MatchChannel] = []
+                matchChannels.reserveCapacity(enabled.count)
+                var programmesByStream: [Int: [GuideProgramme]] = [:]
+                for channel in enabled {
+                    let metadata = guideMetadataSnapshot[channel.id]
+                    let categoryID = channel.categoryID ?? ""
+                    let providerCategory = categoryNamesSnapshot[categoryID] ?? "Unsorted"
+                    let categoryName = (metadata?.groupTitle ?? "").nonEmpty ?? providerCategory
+                    let rawGuideTitle = providerNamedSnapshot.contains(channel.id) ? "" : (metadata?.name ?? "")
+                    let guideTitle = rawGuideTitle.nonEmpty
+                    matchChannels.append(MatchChannel(
+                        channel: channel,
+                        categoryName: categoryName,
+                        guideTitle: guideTitle
+                    ))
+                    if let tvgID = metadata?.tvgID, let programmes = guideProgrammesSnapshot[tvgID] {
+                        programmesByStream[channel.id] = programmes
+                    }
+                }
+                let index = ChannelMatchIndex(
+                    channels: matchChannels,
+                    programmes: programmesByStream,
+                    now: now
+                )
+                var matches: [String: [MatchedFeed]] = [:]
+                matches.reserveCapacity(feedEventIDs.count)
+                for event in eventsSnapshot where feedEventIDs.contains(event.id) {
+                    matches[event.id] = index.feeds(
+                        for: event,
+                        among: eventsSnapshot,
+                        preferredCountries: preferredSnapshot
+                    )
+                }
+                return (index, matches)
+            }.value
+            guard !Task.isCancelled else { return }
+            guard let self, self.matchIndexRevision == revision else { return }
+            self.matchIndex = result.0
+            self.feedMatches = result.1
+        }
+        matchRebuildTask = task
     }
 
     func importGuideFile(_ url: URL) async {
@@ -637,6 +713,7 @@ final class AppModel: ObservableObject {
         defaults.set(try? JSONEncoder().encode(refreshed), forKey: "scheduleEvents")
         defaults.set(lastScheduleRefresh, forKey: "lastScheduleRefresh")
         saveFinalObservations()
+        scheduleFeedMatchesRebuild()
     }
 
     func refreshLiveStatuses() async {
@@ -657,6 +734,7 @@ final class AppModel: ObservableObject {
         events = merged
         defaults.set(try? JSONEncoder().encode(merged), forKey: "scheduleEvents")
         saveFinalObservations()
+        scheduleFeedMatchesRebuild()
     }
 
     func visibleEvents(at date: Date = Date()) -> [SportsEvent] {
@@ -734,6 +812,11 @@ final class AppModel: ObservableObject {
         channelSearchIndex = [:]
         guideProviderNamedStreamIDs = []
         guideIndexRevision &+= 1
+        matchIndexRevision &+= 1
+        matchRebuildTask?.cancel()
+        matchRebuildTask = nil
+        matchIndex = nil
+        feedMatches = [:]
         catalogFetchedAt = nil
         catalogRefreshError = nil
         errorMessage = nil
@@ -877,6 +960,7 @@ final class AppModel: ObservableObject {
         guideProgrammesByChannelID = built.programmesByChannelID
         channelSearchIndex = built.channelSearchIndex
         guideProviderNamedStreamIDs = built.providerNamedStreamIDs
+        scheduleFeedMatchesRebuild()
     }
 }
 

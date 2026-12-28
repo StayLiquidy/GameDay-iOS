@@ -104,6 +104,7 @@ struct MatchedFeed: Identifiable, Hashable, Sendable {
     let channel: LiveChannel
     let confidence: Int
     let reason: String
+    let tier: FeedTier
     var id: Int { channel.id }
 
     var advertisedQuality: String {
@@ -211,10 +212,43 @@ enum SportsClassifier {
         "sportsnet", "tsn", "supersport", "fubo", "apple tv", "usa network", "bbc", "itv"
     ]
 
+    private static let normalizedPhraseTokens: [(Sport, [[String]])] = phrases.map { sport, values in
+        (sport, values.map { SportsText.normalize($0).split(separator: " ").map(String.init) })
+    }
+
     static func sports(in text: String) -> Set<Sport> {
-        Set(phrases.compactMap { sport, values in
-            values.contains(where: { SportsText.contains(text, phrase: $0) }) ? sport : nil
-        })
+        let normalized = SportsText.normalize(text)
+        guard !normalized.isEmpty else { return [] }
+        return sports(inTokens: normalized.split(separator: " ").map(String.init))
+    }
+
+    static func sports(inTokens tokens: [String]) -> Set<Sport> {
+        guard !tokens.isEmpty else { return [] }
+        let wordSet = Set(tokens)
+        var result = Set<Sport>()
+        for (sport, phrases) in normalizedPhraseTokens {
+            var matched = false
+            for phrase in phrases {
+                if phrase.count == 1 {
+                    if wordSet.contains(phrase[0]) { matched = true; break }
+                } else if phrase.count > 1, tokens.count >= phrase.count {
+                    let limit = tokens.count - phrase.count
+                    var start = 0
+                    while start <= limit {
+                        var same = true
+                        for offset in 0..<phrase.count where tokens[start + offset] != phrase[offset] {
+                            same = false
+                            break
+                        }
+                        if same { matched = true; break }
+                        start += 1
+                    }
+                    if matched { break }
+                }
+            }
+            if matched { result.insert(sport) }
+        }
+        return result
     }
 
     static func primarySport(for channel: LiveChannel, categoryName: String) -> Sport {
@@ -369,73 +403,5 @@ enum SmartSelectionRefresh {
             if !keep { excluded.insert(channel.id) }
         }
         return excluded
-    }
-}
-
-enum SportsMatcher {
-    private static let nicknameAliases: [String: [String]] = [
-        "buccaneers": ["bucs"],
-        "49ers": ["niners", "forty niners"],
-        "manchester united": ["man utd", "man united"],
-        "manchester city": ["man city"]
-    ]
-
-    static func feeds(
-        for event: SportsEvent,
-        channels: [LiveChannel],
-        categoryNames: [String: String],
-        supplementalText: [Int: String] = [:]
-    ) -> [MatchedFeed] {
-        var matches: [MatchedFeed] = []
-        let teamAliases = event.teams.prefix(2).map(aliases(for:))
-        let eventWords = SportsText.normalize(event.title).split(separator: " ").map(String.init).filter {
-            $0.count > 3 && !["grand", "prix", "race", "racing", "formula"].contains($0)
-        }
-
-        for channel in channels {
-            let providerText = " \(SportsText.normalize("\(channel.name) \(categoryNames[channel.categoryID ?? ""] ?? "")")) "
-            let guideText = " \(SportsText.normalize(supplementalText[channel.id] ?? "")) "
-            let normalizedText = providerText + guideText
-            if teamAliases.count >= 2 {
-                let teamHits = teamAliases.map { aliases in
-                    aliases.contains(where: { $0.count >= 3 && normalizedText.contains(" \($0) ") })
-                }
-                if teamHits.allSatisfy({ $0 }) {
-                    let guideHits = teamAliases.map { aliases in
-                        aliases.contains(where: { $0.count >= 3 && guideText.contains(" \($0) ") })
-                    }
-                    matches.append(MatchedFeed(
-                        channel: channel,
-                        confidence: guideHits.allSatisfy({ $0 }) ? 98 : 90,
-                        reason: guideHits.allSatisfy({ $0 }) ? "TV guide matches both teams" : "Both teams appear in the provider listing"
-                    ))
-                } else if teamHits.contains(true) {
-                    matches.append(MatchedFeed(channel: channel, confidence: 35, reason: "Other possible feed · only one team appears"))
-                }
-            } else {
-                let hits = eventWords.filter { normalizedText.contains(" \($0) ") }.count
-                if hits >= min(2, eventWords.count), !eventWords.isEmpty {
-                    let guideHits = eventWords.filter { guideText.contains(" \($0) ") }.count
-                    matches.append(MatchedFeed(
-                        channel: channel,
-                        confidence: guideHits >= min(2, eventWords.count) ? 95 : 80,
-                        reason: guideHits >= min(2, eventWords.count) ? "TV guide matches this event" : "Event-specific words appear in the provider listing"
-                    ))
-                }
-            }
-        }
-        return matches.sorted {
-            if $0.confidence != $1.confidence { return $0.confidence > $1.confidence }
-            return $0.channel.name.localizedCaseInsensitiveCompare($1.channel.name) == .orderedAscending
-        }
-    }
-
-    private static func aliases(for team: SportsTeam) -> [String] {
-        var values = [team.name, team.shortName, team.abbreviation].filter { !$0.isEmpty }
-        let normalizedName = SportsText.normalize(team.name)
-        for (name, aliases) in nicknameAliases where SportsText.contains(normalizedName, phrase: name) {
-            values.append(contentsOf: aliases)
-        }
-        return Array(Set(values.map(SportsText.normalize)))
     }
 }

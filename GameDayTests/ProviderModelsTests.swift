@@ -89,8 +89,11 @@ final class ProviderModelsTests: XCTestCase {
                 SportsTeam(name: "Cincinnati Bengals", shortName: "Bengals", abbreviation: "CIN")
             ], broadcasts: [], score: nil
         )
-        let feeds = SportsMatcher.feeds(for: event, channels: [channel], categoryNames: ["7": "US NFL"])
+        let matchChannel = MatchChannel(channel: channel, categoryName: "US NFL", guideTitle: nil)
+        let index = ChannelMatchIndex(channels: [matchChannel], programmes: [:], now: event.start)
+        let feeds = index.feeds(for: event, among: [event], preferredCountries: ["US"])
         XCTAssertEqual(feeds.first?.confidence, 90)
+        XCTAssertEqual(feeds.first?.tier, .confirmed)
     }
 
     func testSmartSelectionRetainsSharedSportsCarrier() throws {
@@ -167,11 +170,24 @@ final class ProviderModelsTests: XCTestCase {
                 SportsTeam(name: "Cincinnati Bengals", shortName: "Bengals", abbreviation: "CIN")
             ], broadcasts: [], score: nil
         )
-        let feeds = SportsMatcher.feeds(
-            for: event, channels: [channel], categoryNames: ["7": "NFL"],
-            supplementalText: [42: "Baltimore Ravens at Cincinnati Bengals"]
+        let matchChannel = MatchChannel(channel: channel, categoryName: "NFL", guideTitle: nil)
+        let programme = GuideProgramme(
+            channelID: "guide-42",
+            start: event.start.addingTimeInterval(-600),
+            stop: event.start.addingTimeInterval(3600),
+            title: "Baltimore Ravens at Cincinnati Bengals",
+            subtitle: nil,
+            description: nil,
+            iconURL: nil
         )
+        let index = ChannelMatchIndex(
+            channels: [matchChannel],
+            programmes: [channel.id: [programme]],
+            now: event.start
+        )
+        let feeds = index.feeds(for: event, among: [event], preferredCountries: ["US"])
         XCTAssertEqual(feeds.first?.confidence, 98)
         XCTAssertEqual(feeds.first?.reason, "TV guide matches both teams")
+        XCTAssertEqual(feeds.first?.tier, .confirmed)
     }
 }
