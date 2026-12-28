@@ -340,6 +340,7 @@ struct ChannelMatchIndex: Sendable {
         let qualityRank: Int
         let multiEventService: Bool
         let isWomenLabel: Bool
+        let isAlternateView: Bool
     }
 
     private let channels: [IndexedChannel]
@@ -411,6 +412,7 @@ struct ChannelMatchIndex: Sendable {
                 slot: label.slot,
                 date: label.date
             )
+            let isAlternate = Self.isAlternateView(tokens: labelTokens)
             let indexedChannel = IndexedChannel(
                 match: match,
                 label: label,
@@ -430,7 +432,8 @@ struct ChannelMatchIndex: Sendable {
                 isEnglish: english,
                 qualityRank: Self.qualityRank(tokens: labelTokens),
                 multiEventService: multiEvent,
-                isWomenLabel: isWomen
+                isWomenLabel: isWomen,
+                isAlternateView: isAlternate
             )
             indexed.append(indexedChannel)
 
@@ -955,6 +958,9 @@ struct ChannelMatchIndex: Sendable {
         }
         return matches.sorted { left, right in
             if left.feed.tier != right.feed.tier { return left.feed.tier > right.feed.tier }
+            if left.info.isAlternateView != right.info.isAlternateView {
+                return !left.info.isAlternateView
+            }
             let leftCountry = left.info.countryCode?.uppercased()
             let rightCountry = right.info.countryCode?.uppercased()
             let leftPreferred = leftCountry.map { preferredCountries.contains($0) } ?? false
@@ -977,6 +983,23 @@ struct ChannelMatchIndex: Sendable {
     }
 
     private static let genericEventWords: Set<String> = ["grand", "prix", "race", "racing", "formula"]
+
+    private static let alternateViewPhrases: [[String]] = [
+        ["action", "cam"],
+        ["action", "cams"],
+        ["performance", "view"],
+        ["rail", "cam"],
+        ["star", "cam"],
+        ["coaches", "film"],
+        ["all", "22"],
+        ["manningcast"],
+        ["alt", "cast"],
+        ["altcast"]
+    ]
+
+    private static func isAlternateView(tokens: [String]) -> Bool {
+        alternateViewPhrases.contains { MatchText.containsPhrase($0, in: tokens) }
+    }
 
     private static func isIndexable(_ token: String) -> Bool {
         token != "|" && token != "@" && token != "-" && token != "vs" && token != "v" && token != "at"
