@@ -165,6 +165,48 @@ final class SmartSelectionRefreshTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testImportRecomputesActiveSmartSelection() async {
+        let defaults = UserDefaults.standard
+        let keys = [
+            "disabledCategoryIDs", "smartExcludedStreamIDs", "smartOverrideCategoryIDs", "smartConfig",
+            "browserScoresDefaultV2", "scoresEnabled", "spoilerFree", "finishedGameVisibility",
+            "finalObservedAt", "preferBackup", "playbackEngine", "hardwareDecode",
+            "asynchronousDecompression", "automaticDeinterlacing", "adaptiveFrameRate", "automaticPiP",
+            "scheduleEvents", "lastScheduleRefresh", "scheduleWindowVersion"
+        ]
+        let backup = Dictionary(uniqueKeysWithValues: keys.map { ($0, defaults.object(forKey: $0)) })
+        defer {
+            for (key, value) in backup {
+                if let value { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+        }
+        for key in ["disabledCategoryIDs", "smartExcludedStreamIDs", "smartOverrideCategoryIDs", "smartConfig"] {
+            defaults.removeObject(forKey: key)
+        }
+
+        let model = AppModel()
+        let oldCategory = LiveCategory(id: "35", name: "US: General")
+        let oldChannels = [LiveChannel(streamID: 35, name: ":Disney+ USA 35", categoryID: "35")]
+        model.applySmartSelection(
+            SportsClassifier.preview(channels: oldChannels, categories: [oldCategory], config: .default)
+        )
+        XCTAssertEqual(model.smartExcludedStreamIDs, [35])
+
+        let freshCategory = LiveCategory(id: "35", name: "US: General")
+        let freshChannels = [LiveChannel(streamID: 35, name: "NFL: Giants vs Lions", categoryID: "35")]
+        let snapshot = CatalogSnapshot.build(categories: [freshCategory], channels: freshChannels)
+        let installed = await model.installCatalogSnapshot(
+            snapshot,
+            fetchedAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        XCTAssertTrue(installed)
+        XCTAssertEqual(model.channels.map(\.name), ["NFL: Giants vs Lions"])
+        XCTAssertTrue(model.smartExcludedStreamIDs.isEmpty)
+        XCTAssertEqual(model.catalogFetchedAt, Date(timeIntervalSince1970: 1_800_000_000))
+    }
+
     func testNoSmartSelectionStaysOff() {
         let category = LiveCategory(id: "general", name: "US: General")
         let channels = [LiveChannel(streamID: 35, name: ":Disney+ USA 35", categoryID: "general")]

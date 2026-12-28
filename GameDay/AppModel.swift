@@ -266,9 +266,6 @@ final class AppModel: ObservableObject {
             await inferSmartOverridesIfNeeded()
             if saveCredentials { try keychain.save(credentials) }
             self.credentials = credentials
-            applyCatalogSnapshot(snapshot)
-            catalogFetchedAt = fetchedAt
-            catalogRefreshError = nil
             importMessage = "Saving your lineup…"
             try await catalogStore.save(
                 categories: snapshot.categories,
@@ -276,6 +273,11 @@ final class AppModel: ObservableObject {
                 credentials: credentials,
                 fetchedAt: fetchedAt
             )
+            guard await installCatalogSnapshot(
+                snapshot,
+                fetchedAt: fetchedAt,
+                credentials: credentials
+            ) else { return }
             phase = .ready
             Task {
                 await loadGuideState()
@@ -330,19 +332,30 @@ final class AppModel: ObservableObject {
             credentials: captured,
             fetchedAt: fetchedAt
         )
-        guard credentials == captured else { return }
+        guard await installCatalogSnapshot(
+            snapshot,
+            fetchedAt: fetchedAt,
+            credentials: captured
+        ) else { return }
+        await rebuildGuideIndexes()
+    }
 
+    func installCatalogSnapshot(
+        _ snapshot: CatalogSnapshot,
+        fetchedAt: Date,
+        credentials expectedCredentials: ProviderCredentials? = nil
+    ) async -> Bool {
         var usedInput = SmartSelectionRefresh.input(for: smartSelectionState)
         var recomputedSmartExcluded = await recomputeSmartExclusions(for: snapshot, input: usedInput)
         while SmartSelectionRefresh.shouldRecompute(
             current: SmartSelectionRefresh.input(for: smartSelectionState),
             computedFor: usedInput
         ) {
-            guard credentials == captured else { return }
+            if let expectedCredentials, credentials != expectedCredentials { return false }
             usedInput = SmartSelectionRefresh.input(for: smartSelectionState)
             recomputedSmartExcluded = await recomputeSmartExclusions(for: snapshot, input: usedInput)
         }
-        guard credentials == captured else { return }
+        if let expectedCredentials, credentials != expectedCredentials { return false }
         applyCatalogSnapshot(snapshot)
         if let recomputedSmartExcluded {
             smartExcludedStreamIDs = recomputedSmartExcluded
@@ -351,7 +364,7 @@ final class AppModel: ObservableObject {
         }
         catalogFetchedAt = fetchedAt
         catalogRefreshError = nil
-        await rebuildGuideIndexes()
+        return true
     }
 
     func streamURL(for channel: LiveChannel) -> URL? {
