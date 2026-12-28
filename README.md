@@ -18,6 +18,14 @@ Update `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` for both configurations
 
 For a local release, archive with `CODE_SIGNING_ALLOWED=NO`, then run `python3 scripts/package_release.py path/to/GameDay.xcarchive`. Upload the three files in `dist/` to the matching GitHub release. The workflow requires a macOS runner with Xcode 26 and package download access.
 
+## Version 0.14 (build 21)
+
+- Each game shows its own channels first. A channel counts as confirmed only when its live name or the TV guide names both teams at the right time.
+- Channels for another date, a finished game, or a similarly named team are no longer offered as confirmed.
+- When several channels are confirmed, the networks listed for the game come first.
+- Numbered event channels show what is on now, or "No game assigned" when they are empty or out of date.
+- The provider's own TV guide loads automatically on Wi-Fi, so an imported playlist or guide is optional. Imported listings still take priority.
+
 ## Version 0.13 (build 20)
 
 - The channel list refreshes in the background when the app opens, while you browse, and on pull-to-refresh, so numbered event channels show current games.
