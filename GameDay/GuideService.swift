@@ -218,7 +218,7 @@ private final class XMLTVParserDelegate: NSObject, XMLParserDelegate {
     private(set) var programmes: [GuideProgramme] = []
 
     init(channelIDs: Set<String>, now: Date = Date()) {
-        allowedChannelIDs = channelIDs
+        allowedChannelIDs = Set(channelIDs.map { $0.lowercased() })
         earliestDate = now.addingTimeInterval(-6 * 3600)
         latestDate = now.addingTimeInterval(72 * 3600)
     }
@@ -226,7 +226,7 @@ private final class XMLTVParserDelegate: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName: String?, attributes attributeDict: [String: String] = [:]) {
         switch elementName {
         case "programme":
-            guard let channelID = attributeDict["channel"], allowedChannelIDs.contains(channelID),
+            guard let channelID = attributeDict["channel"], allowedChannelIDs.contains(channelID.lowercased()),
                   let start = XMLTVDateParser.date(from: attributeDict["start"]),
                   let stop = XMLTVDateParser.date(from: attributeDict["stop"]),
                   stop >= earliestDate, start <= latestDate else {
@@ -257,7 +257,7 @@ private final class XMLTVParserDelegate: NSObject, XMLParserDelegate {
         switch elementName {
         case "title": builder?.title = value
         case "sub-title": builder?.subtitle = value
-        case "desc": builder?.description = value
+        case "desc": builder?.description = String(value.prefix(300))
         case "programme":
             if let builder, !builder.title.isEmpty {
                 programmes.append(GuideProgramme(
@@ -334,15 +334,35 @@ enum XMLTVDateParser {
 }
 
 enum XMLTVParser {
-    static func parse(_ data: Data, channelIDs: Set<String>) throws -> [GuideProgramme] {
+    static func parse(_ data: Data, channelIDs: Set<String>, now: Date = Date()) throws -> [GuideProgramme] {
         let xmlData = try GzipDecoder.decompressIfNeeded(data)
         guard xmlData.count <= 256 * 1024 * 1024 else { throw GuideError.fileTooLarge }
-        let delegate = XMLTVParserDelegate(channelIDs: channelIDs)
+        let delegate = XMLTVParserDelegate(channelIDs: channelIDs, now: now)
         let parser = XMLParser(data: xmlData)
         parser.delegate = delegate
         parser.shouldResolveExternalEntities = false
         guard parser.parse() else { throw GuideError.invalidGuide }
         return delegate.programmes.sorted { $0.start < $1.start }
+    }
+
+    static func parse(stream: InputStream, channelIDs: Set<String>, now: Date = Date()) throws -> [GuideProgramme] {
+        let delegate = XMLTVParserDelegate(channelIDs: channelIDs, now: now)
+        let parser = XMLParser(stream: stream)
+        parser.delegate = delegate
+        parser.shouldResolveExternalEntities = false
+        guard parser.parse() else { throw GuideError.invalidGuide }
+        return delegate.programmes.sorted { $0.start < $1.start }
+    }
+
+    static func parse(fileURL: URL, channelIDs: Set<String>, now: Date = Date()) throws -> [GuideProgramme] {
+        let handle = try FileHandle(forReadingFrom: fileURL)
+        let magic = try handle.read(upToCount: 2) ?? Data()
+        try? handle.close()
+        if magic.count == 2, magic[magic.startIndex] == 0x1f, magic[magic.startIndex + 1] == 0x8b {
+            return try parse(Data(contentsOf: fileURL), channelIDs: channelIDs, now: now)
+        }
+        guard let stream = InputStream(url: fileURL) else { throw GuideError.invalidGuide }
+        return try parse(stream: stream, channelIDs: channelIDs, now: now)
     }
 }
 

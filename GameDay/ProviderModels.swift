@@ -38,6 +38,13 @@ struct ProviderCredentials: Codable, Equatable {
             .appendingPathComponent(password)
             .appendingPathComponent("\(streamID).\(ext)")
     }
+
+    func guideURL() throws -> URL {
+        var components = URLComponents(url: host.appendingPathComponent("xmltv.php"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "username", value: username), URLQueryItem(name: "password", value: password)]
+        guard let url = components?.url else { throw ProviderError.invalidHost }
+        return url
+    }
 }
 
 enum ProviderError: LocalizedError {

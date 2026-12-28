@@ -25,6 +25,7 @@ private struct CachedProviderCatalog: Codable, Sendable {
 private struct BuiltGuideIndexes: Sendable {
     let metadataByStreamID: [Int: GuideChannelMetadata]
     let programmesByChannelID: [String: [GuideProgramme]]
+    let programmesByStreamID: [Int: [GuideProgramme]]
     let channelSearchIndex: [Int: String]
     let providerNamedStreamIDs: Set<Int>
 }
@@ -97,6 +98,7 @@ final class AppModel: ObservableObject {
     @Published var guideRefreshing = false
     @Published var guideStatusMessage: String?
     @Published var guideErrorMessage: String?
+    @Published var providerGuideStatus = "Provider guide not loaded"
     @Published private(set) var catalogRefreshing = false
     @Published private(set) var catalogFetchedAt: Date?
     @Published private(set) var catalogRefreshError: String?
@@ -107,6 +109,9 @@ final class AppModel: ObservableObject {
     private let defaults = UserDefaults.standard
     private let scheduleClient = SportsScheduleClient()
     private let guideStore = GuideStore()
+    private let providerGuideStore = ProviderGuideStore()
+    private var providerGuideCache: ProviderGuideCache?
+    private var providerGuideRefreshing = false
     private var credentials: ProviderCredentials?
     private var smartOverrideCategoryIDs = Set<String>()
     private var smartOverridesNeedInference = true
@@ -117,6 +122,7 @@ final class AppModel: ObservableObject {
     private var guideCaches: [UUID: GuideCache] = [:]
     private var guideMetadataByStreamID: [Int: GuideChannelMetadata] = [:]
     private var guideProgrammesByChannelID: [String: [GuideProgramme]] = [:]
+    private var programmesByStreamID: [Int: [GuideProgramme]] = [:]
     private var channelSearchIndex: [Int: String] = [:]
     private var guideProviderNamedStreamIDs = Set<Int>()
     private var guideIndexRevision = 0
@@ -344,6 +350,7 @@ final class AppModel: ObservableObject {
             credentials: captured
         ) else { return }
         await rebuildGuideIndexes()
+        await refreshProviderGuideIfNeeded()
     }
 
     func installCatalogSnapshot(
@@ -503,7 +510,7 @@ final class AppModel: ObservableObject {
         let categoriesSnapshot = categories
         let categoryNamesSnapshot = categoryNames
         let guideMetadataSnapshot = guideMetadataByStreamID
-        let guideProgrammesSnapshot = guideProgrammesByChannelID
+        let programmesByStreamSnapshot = programmesByStreamID
         let providerNamedSnapshot = guideProviderNamedStreamIDs
         let disabledSnapshot = disabledCategoryIDs
         let smartExcludedSnapshot = smartExcludedStreamIDs
@@ -536,7 +543,7 @@ final class AppModel: ObservableObject {
                         categoryName: categoryName,
                         guideTitle: guideTitle
                     ))
-                    if let tvgID = metadata?.tvgID, let programmes = guideProgrammesSnapshot[tvgID] {
+                    if let programmes = programmesByStreamSnapshot[channel.id] {
                         programmesByStream[channel.id] = programmes
                     }
                 }
@@ -661,7 +668,78 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func refreshGuidesIfNeeded() async { await refreshGuides(force: false) }
+    func refreshGuidesIfNeeded() async {
+        await refreshGuides(force: false)
+        await refreshProviderGuideIfNeeded()
+    }
+
+    func refreshProviderGuideIfNeeded() async {
+        guard let credentials, let providerID = currentProviderID else { return }
+        guard ProviderGuidePolicy.isRefreshDue(fetchedAt: providerGuideCache?.fetchedAt, now: Date()) else { return }
+        await refreshProviderGuide(credentials: credentials, providerID: providerID, allowsExpensiveNetwork: false)
+    }
+
+    func refreshProviderGuide() async {
+        guard let credentials, let providerID = currentProviderID else { return }
+        await refreshProviderGuide(credentials: credentials, providerID: providerID, allowsExpensiveNetwork: true)
+    }
+
+    private func refreshProviderGuide(
+        credentials captured: ProviderCredentials,
+        providerID: String,
+        allowsExpensiveNetwork: Bool
+    ) async {
+        guard !providerGuideRefreshing else { return }
+        guard credentials == captured, currentProviderID == providerID else { return }
+        let channelIDs = Set(channels.lazy.filter { self.isChannelEnabled($0) }.compactMap { channel -> String? in
+            guard let id = channel.epgChannelID?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
+                return nil
+            }
+            return id
+        })
+        guard !channelIDs.isEmpty else {
+            if providerGuideCache == nil { providerGuideStatus = "Provider guide has no channel IDs" }
+            return
+        }
+        providerGuideRefreshing = true
+        providerGuideStatus = "Refreshing provider guide…"
+        defer { providerGuideRefreshing = false }
+        do {
+            let cache = try await providerGuideStore.refresh(
+                credentials: captured,
+                providerID: providerID,
+                channelIDs: channelIDs,
+                allowsExpensiveNetwork: allowsExpensiveNetwork
+            )
+            guard credentials == self.credentials, currentProviderID == providerID else { return }
+            providerGuideCache = cache
+            updateProviderGuideStatus()
+            await rebuildGuideIndexes()
+        } catch {
+            guard credentials == self.credentials, currentProviderID == providerID else { return }
+            if let cache = providerGuideCache {
+                providerGuideStatus = "Provider guide kept from \(Self.providerGuideDateFormatter.string(from: cache.fetchedAt)) · refresh failed"
+            } else {
+                providerGuideStatus = "Provider guide unavailable"
+            }
+        }
+    }
+
+    private func updateProviderGuideStatus() {
+        guard let cache = providerGuideCache else {
+            providerGuideStatus = "Provider guide not loaded"
+            return
+        }
+        providerGuideStatus = "Provider guide · \(cache.programmes.count.formatted()) programmes · \(Self.providerGuideDateFormatter.string(from: cache.fetchedAt))"
+    }
+
+    private static let providerGuideDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
 
     func setGuideSource(_ source: GuideSource, enabled: Bool) async {
         do {
@@ -799,8 +877,12 @@ final class AppModel: ObservableObject {
     }
 
     func disconnect() {
+        let guideProviderID = currentProviderID
         try? keychain.deleteCredentials()
         Task { await catalogStore.delete() }
+        if let guideProviderID {
+            Task { await providerGuideStore.delete(providerID: guideProviderID) }
+        }
         credentials = nil
         channels = []
         categories = []
@@ -809,6 +891,9 @@ final class AppModel: ObservableObject {
         guideCaches = [:]
         guideMetadataByStreamID = [:]
         guideProgrammesByChannelID = [:]
+        programmesByStreamID = [:]
+        providerGuideCache = nil
+        providerGuideStatus = "Provider guide not loaded"
         channelSearchIndex = [:]
         guideProviderNamedStreamIDs = []
         guideIndexRevision &+= 1
@@ -888,6 +973,8 @@ final class AppModel: ObservableObject {
         let loaded = await guideStore.load(providerID: providerID)
         guideSources = loaded.0
         guideCaches = Dictionary(uniqueKeysWithValues: loaded.1.map { ($0.sourceID, $0) })
+        providerGuideCache = await providerGuideStore.load(providerID: providerID)
+        updateProviderGuideStatus()
         await rebuildGuideIndexes()
     }
 
@@ -899,8 +986,7 @@ final class AppModel: ObservableObject {
     }
 
     private func programmes(for channel: LiveChannel) -> [GuideProgramme] {
-        guard let tvgID = guideMetadataByStreamID[channel.streamID]?.tvgID else { return [] }
-        return guideProgrammesByChannelID[tvgID] ?? []
+        programmesByStreamID[channel.streamID] ?? []
     }
 
     private func rebuildGuideIndexes() async {
@@ -910,6 +996,7 @@ final class AppModel: ObservableObject {
         let caches = guideCaches
         let channels = channels
         let categoryNames = categoryNames
+        let providerCache = providerGuideCache
 
         let built = await Task.detached(priority: .userInitiated) {
             var metadata: [Int: GuideChannelMetadata] = [:]
@@ -930,6 +1017,43 @@ final class AppModel: ObservableObject {
                     .sorted { $0.start < $1.start }
             }
 
+            var providerProgrammesByChannelID: [String: [GuideProgramme]] = [:]
+            if let providerCache {
+                for programme in providerCache.programmes {
+                    providerProgrammesByChannelID[programme.channelID.lowercased(), default: []].append(programme)
+                }
+                for key in Array(providerProgrammesByChannelID.keys) {
+                    var seen = Set<String>()
+                    providerProgrammesByChannelID[key] = providerProgrammesByChannelID[key]?
+                        .filter { seen.insert($0.id).inserted }
+                        .sorted { $0.start < $1.start }
+                }
+            }
+            var importedByLowerID: [String: [GuideProgramme]] = [:]
+            for (key, value) in programmes where importedByLowerID[key.lowercased()] == nil {
+                importedByLowerID[key.lowercased()] = value
+            }
+            var programmesByStream: [Int: [GuideProgramme]] = [:]
+            programmesByStream.reserveCapacity(channels.count)
+            for channel in channels {
+                let imported: [GuideProgramme]
+                if let tvgID = metadata[channel.id]?.tvgID {
+                    imported = programmes[tvgID] ?? importedByLowerID[tvgID.lowercased()] ?? []
+                } else {
+                    imported = []
+                }
+                let provider: [GuideProgramme]
+                if let epgID = channel.epgChannelID?.trimmingCharacters(in: .whitespacesAndNewlines), !epgID.isEmpty {
+                    provider = providerProgrammesByChannelID[epgID.lowercased()] ?? []
+                } else {
+                    provider = []
+                }
+                let selected = GuideProgrammeSelection.programmes(imported: imported, provider: provider)
+                if !selected.isEmpty {
+                    programmesByStream[channel.id] = selected
+                }
+            }
+
             let now = Date()
             var searchIndex: [Int: String] = [:]
             searchIndex.reserveCapacity(channels.count)
@@ -940,7 +1064,7 @@ final class AppModel: ObservableObject {
                     GuideNamePolicy.usesProviderName(tvgID: $0.tvgID, importedName: $0.name)
                 } ?? false
                 if usesProviderName { providerNamedStreamIDs.insert(channel.id) }
-                let schedule = guide?.tvgID.flatMap { programmes[$0] } ?? []
+                let schedule = programmesByStream[channel.id] ?? []
                 let nearby = schedule.lazy.filter { $0.stop >= now }.prefix(3)
                 let importedName = usesProviderName ? "" : (guide?.name ?? "")
                 let parts = [channel.name, categoryNames[channel.categoryID ?? ""] ?? "", importedName, guide?.groupTitle ?? ""]
@@ -950,6 +1074,7 @@ final class AppModel: ObservableObject {
             return BuiltGuideIndexes(
                 metadataByStreamID: metadata,
                 programmesByChannelID: programmes,
+                programmesByStreamID: programmesByStream,
                 channelSearchIndex: searchIndex,
                 providerNamedStreamIDs: providerNamedStreamIDs
             )
@@ -958,6 +1083,7 @@ final class AppModel: ObservableObject {
         guard revision == guideIndexRevision else { return }
         guideMetadataByStreamID = built.metadataByStreamID
         guideProgrammesByChannelID = built.programmesByChannelID
+        programmesByStreamID = built.programmesByStreamID
         channelSearchIndex = built.channelSearchIndex
         guideProviderNamedStreamIDs = built.providerNamedStreamIDs
         scheduleFeedMatchesRebuild()
