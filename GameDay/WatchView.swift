@@ -389,6 +389,10 @@ struct EventWatchView: View {
                                 try? await Task.sleep(for: .seconds(2))
                                 proxy.scrollTo("no-feed", anchor: .bottom)
                             }
+                            if DemoScreen.current == "game-controls" {
+                                try? await Task.sleep(for: .seconds(2))
+                                proxy.scrollTo("feed-controls", anchor: .bottom)
+                            }
                             guard DemoScreen.current == "game-bottom" else { return }
                             try? await Task.sleep(for: .seconds(1))
                             showsPossible = true
@@ -516,7 +520,10 @@ struct EventWatchView: View {
                 FeedSummary(feed: selected)
                     .listRowSeparator(.hidden)
                 if activeURL != nil || selection.next() != nil {
-                    HStack(spacing: 12) {
+                    let controls = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(spacing: 12))
+                        : AnyLayout(HStackLayout(spacing: 12))
+                    controls {
                         if activeURL != nil {
                             Button { stop() } label: {
                                 Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity, minHeight: 32)
@@ -530,7 +537,10 @@ struct EventWatchView: View {
                         }
                     }
                     .buttonStyle(.bordered)
+                    .buttonBorderShape(.roundedRectangle(radius: 14))
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
                     .tint(GameDayTheme.lightPurple)
+                    .id("feed-controls")
                     .listRowSeparator(.hidden)
                 }
             } header: {
@@ -589,14 +599,20 @@ struct EventWatchView: View {
                 Group {
                     if model.catalogRefreshing {
                         HStack(spacing: 8) { ProgressView(); Text("Refreshing channels…") }
+                    } else if typeSize.isAccessibilitySize {
+                        Text("Refresh channels")
                     } else {
                         Label("Refresh channels", systemImage: "arrow.clockwise")
                     }
                 }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.roundedRectangle(radius: 14))
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .tint(GameDayTheme.purple)
             .disabled(model.catalogRefreshing)
             NavigationLink {
@@ -615,6 +631,7 @@ struct EventWatchView: View {
     private func header(_ title: String) -> some View {
         Text(title)
             .font(.headline)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .foregroundStyle(GameDayTheme.lightPurple)
             .textCase(nil)
     }

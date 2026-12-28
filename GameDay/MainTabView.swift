@@ -23,7 +23,7 @@ struct MainTabView: View {
 #if DEBUG
         .task {
             switch DemoScreen.current {
-            case "game", "game-bottom": openDemoGame("demo-backups")
+            case "game", "game-bottom", "game-controls": openDemoGame("demo-backups")
             case "game-likely": openDemoGame("demo-likely")
             case "game-nofeed", "game-nofeed-bottom": openDemoGame("demo-nofeed")
             case "search": openDemoGame("demo-backups")
