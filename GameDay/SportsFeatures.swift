@@ -249,6 +249,49 @@ enum SportsClassifier {
     }
 }
 
+enum SmartSelectionRefresh {
+    static func inferredOverrides(
+        excluded: Set<Int>,
+        channels: [LiveChannel],
+        categories: [LiveCategory],
+        config: SmartSelectionConfig
+    ) -> Set<String> {
+        let categoryNames = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
+        var wouldExcludeByCategory: [String: Set<Int>] = [:]
+        for channel in channels {
+            let categoryID = channel.categoryID ?? ""
+            let categoryName = categoryNames[categoryID] ?? "Unsorted"
+            let (keep, _) = SportsClassifier.classify(channel: channel, categoryName: categoryName, config: config)
+            if !keep {
+                wouldExcludeByCategory[categoryID, default: []].insert(channel.id)
+            }
+        }
+        var overrides = Set<String>()
+        for (categoryID, wouldExclude) in wouldExcludeByCategory where wouldExclude.isDisjoint(with: excluded) {
+            overrides.insert(categoryID)
+        }
+        return overrides
+    }
+
+    static func recompute(
+        channels: [LiveChannel],
+        categories: [LiveCategory],
+        config: SmartSelectionConfig,
+        overriddenCategoryIDs: Set<String>
+    ) -> Set<Int> {
+        let categoryNames = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
+        var excluded = Set<Int>()
+        for channel in channels {
+            let categoryID = channel.categoryID ?? ""
+            guard !overriddenCategoryIDs.contains(categoryID) else { continue }
+            let categoryName = categoryNames[categoryID] ?? "Unsorted"
+            let (keep, _) = SportsClassifier.classify(channel: channel, categoryName: categoryName, config: config)
+            if !keep { excluded.insert(channel.id) }
+        }
+        return excluded
+    }
+}
+
 enum SportsMatcher {
     private static let nicknameAliases: [String: [String]] = [
         "buccaneers": ["bucs"],

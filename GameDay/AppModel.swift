@@ -106,7 +106,10 @@ final class AppModel: ObservableObject {
     private let scheduleClient = SportsScheduleClient()
     private let guideStore = GuideStore()
     private var credentials: ProviderCredentials?
+    private var smartOverrideCategoryIDs = Set<String>()
+    private var smartOverridesNeedInference = true
     private var previousSmartExcludedStreamIDs: Set<Int>?
+    private var previousSmartOverrideCategoryIDs: Set<String>?
     private var restoreAttempted = false
     private var categoryNames: [String: String] = [:]
     private var channelCounts: [String: Int] = [:]
@@ -122,6 +125,10 @@ final class AppModel: ObservableObject {
         credentials = try? keychain.loadCredentials()
         disabledCategoryIDs = Set(defaults.stringArray(forKey: "disabledCategoryIDs") ?? [])
         smartExcludedStreamIDs = Set(defaults.array(forKey: "smartExcludedStreamIDs") as? [Int] ?? [])
+        if defaults.object(forKey: "smartOverrideCategoryIDs") != nil {
+            smartOverrideCategoryIDs = Set(defaults.stringArray(forKey: "smartOverrideCategoryIDs") ?? [])
+            smartOverridesNeedInference = false
+        }
         if !defaults.bool(forKey: "browserScoresDefaultV2") {
             defaults.set(true, forKey: "scoresEnabled")
             defaults.set(false, forKey: "spoilerFree")
@@ -209,6 +216,8 @@ final class AppModel: ObservableObject {
             guard credentials == self.credentials else { return }
             applyCatalogSnapshot(snapshot)
             catalogFetchedAt = catalog.fetchedAt
+            await inferSmartOverridesIfNeeded()
+            guard credentials == self.credentials else { return }
             phase = .ready
             Task {
                 await loadGuideState()
@@ -253,6 +262,7 @@ final class AppModel: ObservableObject {
             let snapshot = await Task.detached(priority: .userInitiated) {
                 CatalogSnapshot.build(categories: importedCategories, channels: importedChannels)
             }.value
+            await inferSmartOverridesIfNeeded()
             if saveCredentials { try keychain.save(credentials) }
             self.credentials = credentials
             applyCatalogSnapshot(snapshot)
@@ -283,6 +293,9 @@ final class AppModel: ObservableObject {
         catalogRefreshing = true
         catalogRefreshError = nil
         defer { catalogRefreshing = false }
+        await inferSmartOverridesIfNeeded()
+        guard credentials == captured else { return }
+        let smartSelectionActive = !smartExcludedStreamIDs.isEmpty
 
         let client = XtreamProviderClient(credentials: captured)
         let newCategories: [LiveCategory]?
@@ -310,6 +323,20 @@ final class AppModel: ObservableObject {
             CatalogSnapshot.build(categories: accepted.categories, channels: accepted.channels)
         }.value
         guard credentials == captured else { return }
+        var recomputedSmartExcluded: Set<Int>?
+        if smartSelectionActive {
+            let config = smartConfig
+            let overrides = smartOverrideCategoryIDs
+            recomputedSmartExcluded = await Task.detached(priority: .userInitiated) {
+                SmartSelectionRefresh.recompute(
+                    channels: snapshot.channels,
+                    categories: snapshot.categories,
+                    config: config,
+                    overriddenCategoryIDs: overrides
+                )
+            }.value
+        }
+        guard credentials == captured else { return }
         let fetchedAt = Date()
         try? await catalogStore.save(
             categories: snapshot.categories,
@@ -319,6 +346,11 @@ final class AppModel: ObservableObject {
         )
         guard credentials == captured else { return }
         applyCatalogSnapshot(snapshot)
+        if let recomputedSmartExcluded {
+            smartExcludedStreamIDs = recomputedSmartExcluded
+            persistLineupPreferences()
+            rebuildEnabledChannelCount()
+        }
         catalogFetchedAt = fetchedAt
         catalogRefreshError = nil
         await rebuildGuideIndexes()
@@ -369,6 +401,7 @@ final class AppModel: ObservableObject {
             disabledCategoryIDs.remove(categoryID)
             let categoryStreamIDs = Set(channels.lazy.filter { $0.categoryID == categoryID }.map(\.id))
             smartExcludedStreamIDs.subtract(categoryStreamIDs)
+            smartOverrideCategoryIDs.insert(categoryID)
         } else {
             disabledCategoryIDs.insert(categoryID)
         }
@@ -392,7 +425,9 @@ final class AppModel: ObservableObject {
 
     func applySmartSelection(_ result: SmartSelectionResult) {
         previousSmartExcludedStreamIDs = smartExcludedStreamIDs
+        previousSmartOverrideCategoryIDs = smartOverrideCategoryIDs
         smartExcludedStreamIDs = result.excludedIDs
+        smartOverrideCategoryIDs = []
         smartConfig = result.config
         persistLineupPreferences()
         rebuildEnabledChannelCount()
@@ -403,7 +438,9 @@ final class AppModel: ObservableObject {
     func undoSmartSelection() {
         guard let previous = previousSmartExcludedStreamIDs else { return }
         smartExcludedStreamIDs = previous
+        smartOverrideCategoryIDs = previousSmartOverrideCategoryIDs ?? []
         previousSmartExcludedStreamIDs = nil
+        previousSmartOverrideCategoryIDs = nil
         persistLineupPreferences()
         rebuildEnabledChannelCount()
     }
@@ -680,7 +717,28 @@ final class AppModel: ObservableObject {
     private func persistLineupPreferences() {
         defaults.set(Array(disabledCategoryIDs), forKey: "disabledCategoryIDs")
         defaults.set(Array(smartExcludedStreamIDs), forKey: "smartExcludedStreamIDs")
+        defaults.set(Array(smartOverrideCategoryIDs).sorted(), forKey: "smartOverrideCategoryIDs")
         defaults.set(try? JSONEncoder().encode(smartConfig), forKey: "smartConfig")
+    }
+
+    private func inferSmartOverridesIfNeeded() async {
+        guard smartOverridesNeedInference else { return }
+        let channels = channels
+        let categories = categories
+        let excluded = smartExcludedStreamIDs
+        let config = smartConfig
+        let overrides = await Task.detached(priority: .userInitiated) {
+            SmartSelectionRefresh.inferredOverrides(
+                excluded: excluded,
+                channels: channels,
+                categories: categories,
+                config: config
+            )
+        }.value
+        guard smartOverridesNeedInference else { return }
+        smartOverrideCategoryIDs = overrides
+        smartOverridesNeedInference = false
+        persistLineupPreferences()
     }
 
     private func applyCatalogSnapshot(_ snapshot: CatalogSnapshot) {
