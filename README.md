@@ -18,6 +18,15 @@ Update `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` for both configurations
 
 For a local release, archive with `CODE_SIGNING_ALLOWED=NO`, then run `python3 scripts/package_release.py path/to/GameDay.xcarchive`. Upload the three files in `dist/` to the matching GitHub release. The workflow requires a macOS runner with Xcode 26 and package download access.
 
+## Version 0.15 (build 22)
+
+- Games are grouped into Favorites, Live Now, Starting Soon, and kickoff times. Within the next 24 hours, each game says whether a feed is ready.
+- Favorite a team by swiping or holding a game, or with the star on the game screen. Its live or next game stays at the top.
+- The game screen selects the best channel and has one Play button, with backups listed below. Playback never starts by itself.
+- Adds men's college basketball and UFC cards.
+- College games match channels that use the full school name, such as Mississippi State. Channels labeled as women's games are not offered for men's games.
+- Settings shows when the channel list and the provider's guide were last updated, with refresh buttons.
+
 ## Version 0.14 (build 21)
 
 - Each game shows its own channels first. A channel counts as confirmed only when its live name or the TV guide names both teams at the right time.
