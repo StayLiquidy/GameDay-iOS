@@ -37,11 +37,28 @@ enum GameSections {
     ) -> [GameSection] {
         guard !events.isEmpty else { return [] }
 
-        var favoriteNames: [Sport: Set<String>] = [:]
+        var selectedFavoriteIDs = Set<String>()
         for favorite in favorites {
-            let normalized = SportsText.normalize(favorite.name)
-            guard !normalized.isEmpty else { continue }
-            favoriteNames[favorite.sport, default: []].insert(normalized)
+            var live: SportsEvent?
+            var next: SportsEvent?
+            for event in events where isFavorite(event, favorite: favorite) {
+                if event.isLive {
+                    if let current = live {
+                        if isEarlier(event, than: current) { live = event }
+                    } else {
+                        live = event
+                    }
+                } else if event.state != "post" {
+                    if let current = next {
+                        if isEarlier(event, than: current) { next = event }
+                    } else {
+                        next = event
+                    }
+                }
+            }
+            if let chosen = live ?? next {
+                selectedFavoriteIDs.insert(chosen.id)
+            }
         }
 
         var favoriteEvents: [SportsEvent] = []
@@ -52,7 +69,7 @@ enum GameSections {
         let soonCutoff = now.addingTimeInterval(3 * 3600)
 
         for event in events {
-            if isFavorite(event, favoriteNames: favoriteNames) {
+            if selectedFavoriteIDs.contains(event.id) {
                 favoriteEvents.append(event)
             } else if event.isLive {
                 liveEvents.append(event)
@@ -87,13 +104,19 @@ enum GameSections {
 
         var sections: [GameSection] = []
         sections.reserveCapacity(8)
-        func append(_ id: String, _ title: String, _ group: [SportsEvent], newestFirst: Bool = false) {
+        func append(
+            _ id: String,
+            _ title: String,
+            _ group: [SportsEvent],
+            newestFirst: Bool = false,
+            liveFirst: Bool = false
+        ) {
             guard !group.isEmpty else { return }
-            let sorted = sort(group, confirmedIDs: confirmedIDs, newestFirst: newestFirst)
+            let sorted = sort(group, confirmedIDs: confirmedIDs, newestFirst: newestFirst, liveFirst: liveFirst)
             sections.append(GameSection(id: id, title: title, events: sorted))
         }
 
-        append("favorites", "Favorites", favoriteEvents)
+        append("favorites", "Favorites", favoriteEvents, liveFirst: true)
         append("live", "Live Now", liveEvents)
         append("starting-soon", "Starting Soon", soonEvents)
 
@@ -123,13 +146,20 @@ enum GameSections {
         return sections
     }
 
-    private static func isFavorite(_ event: SportsEvent, favoriteNames: [Sport: Set<String>]) -> Bool {
-        guard let names = favoriteNames[event.sport], !names.isEmpty else { return false }
+    private static func isEarlier(_ left: SportsEvent, than right: SportsEvent) -> Bool {
+        if left.start != right.start { return left.start < right.start }
+        return left.id < right.id
+    }
+
+    private static func isFavorite(_ event: SportsEvent, favorite: FavoriteTeam) -> Bool {
+        guard event.sport == favorite.sport else { return false }
+        let name = SportsText.normalize(favorite.name)
+        guard !name.isEmpty else { return false }
         return event.teams.contains { team in
             let full = SportsText.normalize(team.name)
-            if !full.isEmpty, names.contains(full) { return true }
+            if !full.isEmpty, full == name { return true }
             let short = SportsText.normalize(team.shortName)
-            return !short.isEmpty && names.contains(short)
+            return !short.isEmpty && short == name
         }
     }
 
@@ -140,9 +170,13 @@ enum GameSections {
     private static func sort(
         _ events: [SportsEvent],
         confirmedIDs: Set<String>,
-        newestFirst: Bool
+        newestFirst: Bool,
+        liveFirst: Bool = false
     ) -> [SportsEvent] {
         events.sorted { left, right in
+            if liveFirst, left.isLive != right.isLive {
+                return left.isLive
+            }
             if left.start != right.start {
                 return newestFirst ? left.start > right.start : left.start < right.start
             }
