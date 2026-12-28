@@ -1089,8 +1089,8 @@ struct ChannelMatchIndex: Sendable {
     }
 
     private static func isWomenGuide(raw: String, tokens: [String]) -> Bool {
-        let hasEventContext = tokens.contains(where: { versusSeparators.contains($0) })
-        return isWomenMarker(tokens: tokens, raw: raw, slot: nil, eventContext: hasEventContext)
+        // Guide programmes are event listings, so a (W) marker always counts.
+        isWomenMarker(tokens: tokens, raw: raw, slot: nil, eventContext: true)
     }
 
     private static func isWomenMarker(
