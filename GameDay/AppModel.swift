@@ -19,6 +19,7 @@ private struct CachedProviderCatalog: Codable, Sendable {
     let username: String
     let categories: [LiveCategory]
     let channels: [LiveChannel]
+    let fetchedAt: Date?
 }
 
 private struct BuiltGuideIndexes: Sendable {
@@ -43,13 +44,14 @@ private actor ProviderCatalogStore {
         return catalog
     }
 
-    func save(categories: [LiveCategory], channels: [LiveChannel], credentials: ProviderCredentials) throws {
+    func save(categories: [LiveCategory], channels: [LiveChannel], credentials: ProviderCredentials, fetchedAt: Date?) throws {
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let catalog = CachedProviderCatalog(
             host: credentials.host.absoluteString,
             username: credentials.username,
             categories: categories,
-            channels: channels
+            channels: channels,
+            fetchedAt: fetchedAt
         )
         try JSONEncoder().encode(catalog).write(to: fileURL, options: .atomic)
     }
@@ -94,6 +96,9 @@ final class AppModel: ObservableObject {
     @Published var guideRefreshing = false
     @Published var guideStatusMessage: String?
     @Published var guideErrorMessage: String?
+    @Published private(set) var catalogRefreshing = false
+    @Published private(set) var catalogFetchedAt: Date?
+    @Published private(set) var catalogRefreshError: String?
 
     private let keychain = KeychainStore(service: "com.gameday.ios.provider")
     private let catalogStore = ProviderCatalogStore()
@@ -174,7 +179,7 @@ final class AppModel: ObservableObject {
                 SportsEvent(id: "demo-nfl", title: "Baltimore Ravens vs Cincinnati Bengals", sport: .nfl, league: "NFL", start: now, status: "Q3 08:42", state: "in", teams: [SportsTeam(name: "Baltimore Ravens", shortName: "Ravens", abbreviation: "BAL"), SportsTeam(name: "Cincinnati Bengals", shortName: "Bengals", abbreviation: "CIN")], broadcasts: ["CBS"], score: "BAL 17 — CIN 14"),
                 SportsEvent(id: "demo-ncaaf", title: "Michigan Wolverines vs Texas Longhorns", sport: .ncaaf, league: "College Football", start: now.addingTimeInterval(3600), status: "Scheduled", state: "pre", teams: [SportsTeam(name: "Michigan Wolverines", shortName: "Michigan", abbreviation: "MICH"), SportsTeam(name: "Texas Longhorns", shortName: "Texas", abbreviation: "TEX")], broadcasts: ["FOX"], score: nil)
             ]
-            rebuildCatalogIndexes()
+            applyCatalogSnapshot(CatalogSnapshot.build(categories: categories, channels: channels))
             lastScheduleRefresh = now
             phase = .ready
         }
@@ -198,15 +203,19 @@ final class AppModel: ObservableObject {
         importMessage = "Restoring your saved provider…"
 
         if let catalog = await catalogStore.load(for: credentials), !catalog.channels.isEmpty {
-            categories = catalog.categories
-            channels = catalog.channels
-            rebuildCatalogIndexes()
+            let snapshot = await Task.detached(priority: .userInitiated) {
+                CatalogSnapshot.build(categories: catalog.categories, channels: catalog.channels)
+            }.value
+            guard credentials == self.credentials else { return }
+            applyCatalogSnapshot(snapshot)
+            catalogFetchedAt = catalog.fetchedAt
             phase = .ready
             Task {
                 await loadGuideState()
                 await refreshGuidesIfNeeded()
             }
             Task { await refreshSchedules() }
+            Task { await refreshCatalog() }
             return
         }
 
@@ -240,13 +249,22 @@ final class AppModel: ObservableObject {
             let importedCategories = (try? await client.fetchCategories()) ?? []
             importMessage = "Importing live channels…"
             let importedChannels = try await client.fetchLiveChannels()
+            let fetchedAt = Date()
+            let snapshot = await Task.detached(priority: .userInitiated) {
+                CatalogSnapshot.build(categories: importedCategories, channels: importedChannels)
+            }.value
             if saveCredentials { try keychain.save(credentials) }
             self.credentials = credentials
-            categories = importedCategories.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            channels = importedChannels.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            applyCatalogSnapshot(snapshot)
+            catalogFetchedAt = fetchedAt
+            catalogRefreshError = nil
             importMessage = "Saving your lineup…"
-            try await catalogStore.save(categories: categories, channels: channels, credentials: credentials)
-            rebuildCatalogIndexes()
+            try await catalogStore.save(
+                categories: snapshot.categories,
+                channels: snapshot.channels,
+                credentials: credentials,
+                fetchedAt: fetchedAt
+            )
             phase = .ready
             Task {
                 await loadGuideState()
@@ -257,6 +275,53 @@ final class AppModel: ObservableObject {
             errorMessage = ProviderError.userMessage(for: error)
             phase = .connection
         }
+    }
+
+    func refreshCatalog(force: Bool = false) async {
+        guard !catalogRefreshing, let captured = credentials, phase == .ready else { return }
+        if !force, !CatalogRefreshPolicy.isStale(fetchedAt: catalogFetchedAt, now: Date()) { return }
+        catalogRefreshing = true
+        catalogRefreshError = nil
+        defer { catalogRefreshing = false }
+
+        let client = XtreamProviderClient(credentials: captured)
+        let newCategories: [LiveCategory]?
+        let newChannels: [LiveChannel]
+        do {
+            newCategories = try? await client.fetchCategories()
+            newChannels = try await client.fetchLiveChannels()
+        } catch {
+            guard credentials == captured else { return }
+            catalogRefreshError = ProviderError.userMessage(for: error)
+            return
+        }
+        guard credentials == captured else { return }
+
+        let current = (categories: categories, channels: channels)
+        guard let accepted = CatalogMerge.accept(
+            newCategories: newCategories,
+            newChannels: newChannels,
+            current: current
+        ) else {
+            catalogRefreshError = "The provider returned an empty channel list. Keeping your current lineup."
+            return
+        }
+        let snapshot = await Task.detached(priority: .userInitiated) {
+            CatalogSnapshot.build(categories: accepted.categories, channels: accepted.channels)
+        }.value
+        guard credentials == captured else { return }
+        let fetchedAt = Date()
+        try? await catalogStore.save(
+            categories: snapshot.categories,
+            channels: snapshot.channels,
+            credentials: captured,
+            fetchedAt: fetchedAt
+        )
+        guard credentials == captured else { return }
+        applyCatalogSnapshot(snapshot)
+        catalogFetchedAt = fetchedAt
+        catalogRefreshError = nil
+        await rebuildGuideIndexes()
     }
 
     func streamURL(for channel: LiveChannel) -> URL? {
@@ -605,6 +670,8 @@ final class AppModel: ObservableObject {
         guideProgrammesByChannelID = [:]
         channelSearchIndex = [:]
         guideIndexRevision &+= 1
+        catalogFetchedAt = nil
+        catalogRefreshError = nil
         errorMessage = nil
         restoreAttempted = false
         phase = .connection
@@ -616,14 +683,12 @@ final class AppModel: ObservableObject {
         defaults.set(try? JSONEncoder().encode(smartConfig), forKey: "smartConfig")
     }
 
-    private func rebuildCatalogIndexes() {
-        categoryNames = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
-        channelCounts = channels.reduce(into: [:]) { counts, channel in
-            counts[channel.categoryID ?? "", default: 0] += 1
-        }
-        channelSearchIndex = Dictionary(uniqueKeysWithValues: channels.map { channel in
-            (channel.id, SportsText.normalize("\(channel.name) \(categoryNames[channel.categoryID ?? ""] ?? "")"))
-        })
+    private func applyCatalogSnapshot(_ snapshot: CatalogSnapshot) {
+        categories = snapshot.categories
+        channels = snapshot.channels
+        categoryNames = snapshot.categoryNames
+        channelCounts = snapshot.channelCounts
+        channelSearchIndex = snapshot.searchIndex
         rebuildEnabledChannelCount()
     }
 

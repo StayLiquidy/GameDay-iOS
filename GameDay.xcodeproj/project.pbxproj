@@ -17,11 +17,13 @@
 		A10000000000000000000008 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* MainTabView.swift */; };
 		A10000000000000000000009 /* WatchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009 /* WatchView.swift */; };
 		A10000000000000000000010 /* ProviderModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* ProviderModelsTests.swift */; };
+		A10000000000000000000019 /* CatalogRefreshTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000019 /* CatalogRefreshTests.swift */; };
 		A10000000000000000000011 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* Assets.xcassets */; };
 		A10000000000000000000012 /* SportsFeatures.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* SportsFeatures.swift */; };
 		A10000000000000000000013 /* ScheduleService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* ScheduleService.swift */; };
 		A10000000000000000000014 /* KSPlayer in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000016 /* KSPlayer */; };
 		A10000000000000000000017 /* GuideService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* GuideService.swift */; };
+		A10000000000000000000018 /* CatalogRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000018 /* CatalogRefresh.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -45,6 +47,7 @@
 		B10000000000000000000008 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
 		B10000000000000000000009 /* WatchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchView.swift; sourceTree = "<group>"; };
 		B10000000000000000000010 /* ProviderModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderModelsTests.swift; sourceTree = "<group>"; };
+		B10000000000000000000019 /* CatalogRefreshTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogRefreshTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000011 /* GameDay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GameDay.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000012 /* GameDayTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GameDayTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -52,6 +55,7 @@
 		B10000000000000000000015 /* SportsFeatures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SportsFeatures.swift; sourceTree = "<group>"; };
 		B10000000000000000000016 /* ScheduleService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleService.swift; sourceTree = "<group>"; };
 		B10000000000000000000017 /* GuideService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideService.swift; sourceTree = "<group>"; };
+		B10000000000000000000018 /* CatalogRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogRefresh.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -99,6 +103,7 @@
 				B10000000000000000000015 /* SportsFeatures.swift */,
 				B10000000000000000000016 /* ScheduleService.swift */,
 				B10000000000000000000017 /* GuideService.swift */,
+				B10000000000000000000018 /* CatalogRefresh.swift */,
 			);
 			path = GameDay;
 			sourceTree = "<group>";
@@ -107,6 +112,7 @@
 			isa = PBXGroup;
 			children = (
 				B10000000000000000000010 /* ProviderModelsTests.swift */,
+				B10000000000000000000019 /* CatalogRefreshTests.swift */,
 			);
 			path = GameDayTests;
 			sourceTree = "<group>";
@@ -237,6 +243,7 @@
 				A10000000000000000000012 /* SportsFeatures.swift in Sources */,
 				A10000000000000000000013 /* ScheduleService.swift in Sources */,
 				A10000000000000000000017 /* GuideService.swift in Sources */,
+				A10000000000000000000018 /* CatalogRefresh.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -245,6 +252,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000010 /* ProviderModelsTests.swift in Sources */,
+				A10000000000000000000019 /* CatalogRefreshTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

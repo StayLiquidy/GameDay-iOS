@@ -18,6 +18,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, model.phase == .ready {
                 Task { await model.refreshGuidesIfNeeded() }
+                Task { await model.refreshCatalog() }
             }
         }
     }

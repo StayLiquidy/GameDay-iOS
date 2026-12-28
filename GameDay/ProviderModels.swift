@@ -97,8 +97,13 @@ struct LiveChannel: Identifiable, Codable, Hashable, Sendable {
     let categoryID: String?
     let streamType: String?
     let containerExtension: String?
+    let epgChannelID: String?
+    let addedTimestamp: Int?
 
     var id: Int { streamID }
+    var labelUpdatedAt: Date? {
+        addedTimestamp.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+    }
 
     enum CodingKeys: String, CodingKey {
         case streamID = "stream_id"
@@ -106,14 +111,26 @@ struct LiveChannel: Identifiable, Codable, Hashable, Sendable {
         case categoryID = "category_id"
         case streamType = "stream_type"
         case containerExtension = "container_extension"
+        case epgChannelID = "epg_channel_id"
+        case addedTimestamp = "added"
     }
 
-    init(streamID: Int, name: String, categoryID: String?, streamType: String? = "live", containerExtension: String? = "m3u8") {
+    init(
+        streamID: Int,
+        name: String,
+        categoryID: String?,
+        streamType: String? = "live",
+        containerExtension: String? = "m3u8",
+        epgChannelID: String? = nil,
+        addedTimestamp: Int? = nil
+    ) {
         self.streamID = streamID
         self.name = name
         self.categoryID = categoryID
         self.streamType = streamType
         self.containerExtension = containerExtension
+        self.epgChannelID = epgChannelID
+        self.addedTimestamp = addedTimestamp
     }
 
     init(from decoder: Decoder) throws {
@@ -123,6 +140,13 @@ struct LiveChannel: Identifiable, Codable, Hashable, Sendable {
         categoryID = try? container.decodeStringOrNumber(forKey: .categoryID)
         streamType = try? container.decodeStringOrNumber(forKey: .streamType)
         containerExtension = try? container.decodeStringOrNumber(forKey: .containerExtension)
+        if let guideID = try? container.decodeStringOrNumber(forKey: .epgChannelID) {
+            let trimmed = guideID.trimmingCharacters(in: .whitespacesAndNewlines)
+            epgChannelID = trimmed.isEmpty ? nil : trimmed
+        } else {
+            epgChannelID = nil
+        }
+        addedTimestamp = try? container.decodeIntOrString(forKey: .addedTimestamp)
     }
 }
 

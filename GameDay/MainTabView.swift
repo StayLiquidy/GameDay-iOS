@@ -106,7 +106,11 @@ struct FindGamesView: View {
         .listStyle(.plain)
         .navigationTitle("Find a Game")
         .searchable(text: $search, prompt: "Teams, leagues, channels")
-        .refreshable { await model.refreshSchedules(force: true) }
+        .refreshable {
+            async let schedules: Void = model.refreshSchedules(force: true)
+            async let catalog: Void = model.refreshCatalog(force: true)
+            _ = await (schedules, catalog)
+        }
         .navigationDestination(for: SportsEvent.self) { EventWatchView(event: $0) }
         .navigationDestination(for: LiveChannel.self) { WatchView(channel: $0) }
         .task {
@@ -116,6 +120,7 @@ struct FindGamesView: View {
                 guard !Task.isCancelled else { break }
                 await model.refreshLiveStatuses()
                 displayClock = Date()
+                await model.refreshCatalog()
             }
         }
         .onChange(of: browserMode) { _, mode in
