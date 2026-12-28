@@ -96,11 +96,22 @@ enum GameSections {
             confirmedIDs.insert(id)
         }
 
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "EEE h:mm a"
+        let timeFormatter = DateFormatter()
+        timeFormatter.calendar = calendar
+        timeFormatter.timeZone = calendar.timeZone
+        timeFormatter.locale = Locale(identifier: "en_US_POSIX")
+        timeFormatter.dateFormat = "h:mm a"
+        let weekdayFormatter = DateFormatter()
+        weekdayFormatter.calendar = calendar
+        weekdayFormatter.timeZone = calendar.timeZone
+        weekdayFormatter.locale = Locale(identifier: "en_US_POSIX")
+        weekdayFormatter.dateFormat = "EEE h:mm a"
+        let dateFormatter = DateFormatter()
+        dateFormatter.calendar = calendar
+        dateFormatter.timeZone = calendar.timeZone
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateFormatter.dateFormat = "EEE MMM d, h:mm a"
+        let todayStart = calendar.startOfDay(for: now)
 
         var sections: [GameSection] = []
         sections.reserveCapacity(8)
@@ -132,13 +143,28 @@ enum GameSections {
             let representative = calendar.date(from: DateComponents(
                 year: key.year, month: key.month, day: key.day, hour: key.hour, minute: key.minute
             )) ?? group[0].start
-            let time = formatter.string(from: representative)
+            let dayOffset = calendar.dateComponents(
+                [.day],
+                from: todayStart,
+                to: calendar.startOfDay(for: representative)
+            ).day ?? 0
+            let label: String
+            switch dayOffset {
+            case 0:
+                label = "Today \(timeFormatter.string(from: representative))"
+            case 1:
+                label = "Tomorrow \(timeFormatter.string(from: representative))"
+            case 2...6:
+                label = weekdayFormatter.string(from: representative)
+            default:
+                label = dateFormatter.string(from: representative)
+            }
             let count = group.count
             let id = String(
                 format: "kickoff-%04d-%02d-%02d-%02d-%02d",
                 key.year, key.month, key.day, key.hour, key.minute
             )
-            let title = "\(time) · \(count) \(count == 1 ? "game" : "games")"
+            let title = "\(label) · \(count) \(count == 1 ? "game" : "games")"
             append(id, title, group)
         }
 
