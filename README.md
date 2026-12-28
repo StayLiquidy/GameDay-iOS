@@ -18,6 +18,13 @@ Update `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` for both configurations
 
 For a local release, archive with `CODE_SIGNING_ALLOWED=NO`, then run `python3 scripts/package_release.py path/to/GameDay.xcarchive`. Upload the three files in `dist/` to the matching GitHub release. The workflow requires a macOS runner with Xcode 26 and package download access.
 
+## Version 0.13 (build 20)
+
+- The channel list refreshes in the background when the app opens, while you browse, and on pull-to-refresh, so numbered event channels show current games.
+- Imported playlists no longer replace the live names of event channels. They still supply names, logos, and listings for ordinary channels.
+- Smart Disable is recalculated when channels are relabeled, and categories you turned back on stay on.
+- Repeated channel or category IDs from a provider no longer crash the app.
+
 ## Version 0.12 (build 19)
 
 - Scores are visible in the game browser by default, including after upgrading. Settings → Scores still allows hiding browser scores; later choices are preserved.
