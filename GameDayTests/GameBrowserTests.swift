@@ -415,10 +415,76 @@ final class GameBrowserTests: XCTestCase {
         XCTAssertEqual(allIDs.count, events.count)
         XCTAssertEqual(Set(allIDs).count, events.count)
         XCTAssertEqual(sections[0].title, "Favorites")
-        XCTAssertEqual(Set(sections[0].events.map(\.id)), ["favorite-live", "favorite-soon"])
+        XCTAssertEqual(sections[0].events.map(\.id), ["favorite-live"])
         XCTAssertFalse(sections[0].events.contains { $0.id == "same-name-nba" })
-        let kickoff = sections.first { $0.title == "Sun 1:00 PM · 1 game" }
+        let soon = sections.first { $0.id == "starting-soon" }
+        XCTAssertEqual(soon?.events.map(\.id), ["favorite-soon"])
+        let kickoff = sections.first { $0.events.contains { $0.id == "same-name-nba" } }
         XCTAssertEqual(kickoff?.events.map(\.id), ["same-name-nba"])
+    }
+
+    func testFavoritesShowsLiveGameOtherwiseNextUnfinishedGamePerTeam() {
+        let now = utcDate(2026, 12, 28, 14, 0)
+        let calendar = newYorkCalendar()
+        let chiefs = team("Kansas City Chiefs", "Chiefs", "KC")
+        let broncos = team("Denver Broncos", "Broncos", "DEN")
+        let bills = team("Buffalo Bills", "Bills", "BUF")
+        let raiders = team("Las Vegas Raiders", "Raiders", "LV")
+        let lakers = team("Los Angeles Lakers", "Lakers", "LAL")
+        let celtics = team("Boston Celtics", "Celtics", "BOS")
+        let heat = team("Miami Heat", "Heat", "MIA")
+        let avalanche = team("Colorado Avalanche", "Avalanche", "COL")
+        let stars = team("Dallas Stars", "Stars", "DAL")
+
+        let events = [
+            makeGame(id: "kc-finished", title: "Bills at Chiefs", start: now.addingTimeInterval(-3 * 3600), state: "post", teams: [bills, chiefs]),
+            makeGame(id: "kc-live", title: "Chiefs at Broncos", start: now.addingTimeInterval(2 * 3600), state: "in", status: "Q2", teams: [chiefs, broncos]),
+            makeGame(id: "kc-next", title: "Raiders at Chiefs", start: now.addingTimeInterval(30 * 60), teams: [raiders, chiefs]),
+            makeGame(id: "kc-later", title: "Chiefs Later", start: now.addingTimeInterval(30 * 3600), teams: [chiefs, broncos]),
+            makeGame(id: "lal-finished", title: "Heat at Lakers", sport: .nba, league: "NBA", start: now.addingTimeInterval(-5 * 3600), state: "post", teams: [heat, lakers]),
+            makeGame(id: "lal-next", title: "Celtics at Lakers", sport: .nba, league: "NBA", start: now.addingTimeInterval(3600), teams: [celtics, lakers]),
+            makeGame(id: "lal-later", title: "Lakers Later", sport: .nba, league: "NBA", start: now.addingTimeInterval(26 * 3600), teams: [lakers, heat]),
+            makeGame(id: "bos-later", title: "Celtics Later", sport: .nba, league: "NBA", start: now.addingTimeInterval(30 * 3600), teams: [celtics, heat]),
+            makeGame(id: "avs-live", title: "Stars at Avalanche", sport: .nhl, league: "NHL", start: now.addingTimeInterval(1800), state: "in", status: "2nd", teams: [stars, avalanche])
+        ]
+        let favorites: Set<FavoriteTeam> = [
+            FavoriteTeam(sport: .nfl, name: "Kansas City Chiefs"),
+            FavoriteTeam(sport: .nba, name: "Los Angeles Lakers"),
+            FavoriteTeam(sport: .nba, name: "Boston Celtics"),
+            FavoriteTeam(sport: .nhl, name: "Colorado Avalanche")
+        ]
+        let sections = GameSections.build(events: events, favorites: favorites, matches: [:], now: now, calendar: calendar)
+
+        let favoritesSection = sections.first { $0.id == "favorites" }
+        XCTAssertEqual(favoritesSection?.events.map(\.id), ["avs-live", "kc-live", "lal-next"])
+        XCTAssertNil(sections.first { $0.id == "live" })
+        XCTAssertEqual(sections.first { $0.id == "starting-soon" }?.events.map(\.id), ["kc-next"])
+        let finished = sections.first { $0.id == "finished" }
+        XCTAssertEqual(finished?.events.map(\.id), ["kc-finished", "lal-finished"])
+        let allIDs = sections.flatMap { $0.events.map(\.id) }
+        XCTAssertEqual(allIDs.count, events.count)
+        XCTAssertEqual(Set(allIDs).count, events.count)
+        XCTAssertEqual(
+            Set(allIDs).subtracting(["avs-live", "kc-live", "lal-next", "kc-next", "kc-finished", "lal-finished"]),
+            ["kc-later", "lal-later", "bos-later"]
+        )
+    }
+
+    func testFavoritesSectionOmittedWhenOnlyFinishedGamesExistForFavorites() {
+        let now = utcDate(2026, 12, 28, 14, 0)
+        let calendar = newYorkCalendar()
+        let chiefs = team("Kansas City Chiefs", "Chiefs", "KC")
+        let bills = team("Buffalo Bills", "Bills", "BUF")
+        let finished = makeGame(id: "kc-finished", title: "Bills at Chiefs", start: now.addingTimeInterval(-3 * 3600), state: "post", teams: [bills, chiefs])
+        let sections = GameSections.build(
+            events: [finished],
+            favorites: [FavoriteTeam(sport: .nfl, name: "Kansas City Chiefs")],
+            matches: [:],
+            now: now,
+            calendar: calendar
+        )
+        XCTAssertEqual(sections.map(\.id), ["finished"])
+        XCTAssertEqual(sections.first?.events.map(\.id), ["kc-finished"])
     }
 
     func testGamesWithConfirmedFeedsComeFirstWithinSection() {
