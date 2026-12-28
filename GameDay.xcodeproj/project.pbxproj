@@ -28,6 +28,7 @@
 		A10000000000000000000027 /* ProviderGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* ProviderGuide.swift */; };
 		A10000000000000000000028 /* ProviderGuideTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000028 /* ProviderGuideTests.swift */; };
 		A10000000000000000000029 /* AppModelPhase2Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000029 /* AppModelPhase2Tests.swift */; };
+		A10000000000000000000030 /* GameBrowserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000030 /* GameBrowserTests.swift */; };
 		A10000000000000000000011 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* Assets.xcassets */; };
 		A10000000000000000000012 /* SportsFeatures.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* SportsFeatures.swift */; };
 		A10000000000000000000013 /* ScheduleService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* ScheduleService.swift */; };
@@ -68,6 +69,7 @@
 		B10000000000000000000027 /* ProviderGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderGuide.swift; sourceTree = "<group>"; };
 		B10000000000000000000028 /* ProviderGuideTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderGuideTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000029 /* AppModelPhase2Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelPhase2Tests.swift; sourceTree = "<group>"; };
+		B10000000000000000000030 /* GameBrowserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameBrowserTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000011 /* GameDay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GameDay.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000012 /* GameDayTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GameDayTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -143,6 +145,7 @@
 				B10000000000000000000026 /* SundaySlateFixture.swift */,
 				B10000000000000000000028 /* ProviderGuideTests.swift */,
 				B10000000000000000000029 /* AppModelPhase2Tests.swift */,
+				B10000000000000000000030 /* GameBrowserTests.swift */,
 			);
 			path = GameDayTests;
 			sourceTree = "<group>";
@@ -293,6 +296,7 @@
 				A10000000000000000000026 /* SundaySlateFixture.swift in Sources */,
 				A10000000000000000000028 /* ProviderGuideTests.swift in Sources */,
 				A10000000000000000000029 /* AppModelPhase2Tests.swift in Sources */,
+				A10000000000000000000030 /* GameBrowserTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
