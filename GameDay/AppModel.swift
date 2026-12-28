@@ -296,7 +296,6 @@ final class AppModel: ObservableObject {
         defer { catalogRefreshing = false }
         await inferSmartOverridesIfNeeded()
         guard credentials == captured else { return }
-        let smartSelectionActive = !smartExcludedStreamIDs.isEmpty
 
         let client = XtreamProviderClient(credentials: captured)
         let newCategories: [LiveCategory]?
@@ -324,20 +323,6 @@ final class AppModel: ObservableObject {
             CatalogSnapshot.build(categories: accepted.categories, channels: accepted.channels)
         }.value
         guard credentials == captured else { return }
-        var recomputedSmartExcluded: Set<Int>?
-        if smartSelectionActive {
-            let config = smartConfig
-            let overrides = smartOverrideCategoryIDs
-            recomputedSmartExcluded = await Task.detached(priority: .userInitiated) {
-                SmartSelectionRefresh.recompute(
-                    channels: snapshot.channels,
-                    categories: snapshot.categories,
-                    config: config,
-                    overriddenCategoryIDs: overrides
-                )
-            }.value
-        }
-        guard credentials == captured else { return }
         let fetchedAt = Date()
         try? await catalogStore.save(
             categories: snapshot.categories,
@@ -345,6 +330,18 @@ final class AppModel: ObservableObject {
             credentials: captured,
             fetchedAt: fetchedAt
         )
+        guard credentials == captured else { return }
+
+        var usedInput = SmartSelectionRefresh.input(for: smartSelectionState)
+        var recomputedSmartExcluded = await recomputeSmartExclusions(for: snapshot, input: usedInput)
+        while SmartSelectionRefresh.shouldRecompute(
+            current: SmartSelectionRefresh.input(for: smartSelectionState),
+            computedFor: usedInput
+        ) {
+            guard credentials == captured else { return }
+            usedInput = SmartSelectionRefresh.input(for: smartSelectionState)
+            recomputedSmartExcluded = await recomputeSmartExclusions(for: snapshot, input: usedInput)
+        }
         guard credentials == captured else { return }
         applyCatalogSnapshot(snapshot)
         if let recomputedSmartExcluded {
@@ -733,6 +730,19 @@ final class AppModel: ObservableObject {
         defaults.set(Array(smartExcludedStreamIDs), forKey: "smartExcludedStreamIDs")
         defaults.set(Array(smartOverrideCategoryIDs).sorted(), forKey: "smartOverrideCategoryIDs")
         defaults.set(try? JSONEncoder().encode(smartConfig), forKey: "smartConfig")
+    }
+
+    private func recomputeSmartExclusions(
+        for snapshot: CatalogSnapshot,
+        input: SmartSelectionRefresh.Input
+    ) async -> Set<Int>? {
+        await Task.detached(priority: .userInitiated) {
+            SmartSelectionRefresh.exclusions(
+                channels: snapshot.channels,
+                categories: snapshot.categories,
+                input: input
+            )
+        }.value
     }
 
     private func inferSmartOverridesIfNeeded() async {

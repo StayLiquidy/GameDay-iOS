@@ -289,6 +289,38 @@ enum SportsClassifier {
 }
 
 enum SmartSelectionRefresh {
+    struct Input: Equatable, Sendable {
+        let config: SmartSelectionConfig
+        let overrideCategoryIDs: Set<String>
+        let isActive: Bool
+    }
+
+    static func input(for state: SmartSelectionState) -> Input {
+        Input(
+            config: state.config,
+            overrideCategoryIDs: state.overrideCategoryIDs,
+            isActive: !state.excludedStreamIDs.isEmpty
+        )
+    }
+
+    static func shouldRecompute(current: Input, computedFor: Input) -> Bool {
+        current != computedFor
+    }
+
+    static func exclusions(
+        channels: [LiveChannel],
+        categories: [LiveCategory],
+        input: Input
+    ) -> Set<Int>? {
+        guard input.isActive else { return nil }
+        return recompute(
+            channels: channels,
+            categories: categories,
+            config: input.config,
+            overriddenCategoryIDs: input.overrideCategoryIDs
+        )
+    }
+
     static func inferredOverrides(
         excluded: Set<Int>,
         channels: [LiveChannel],

@@ -94,6 +94,46 @@ final class SmartSelectionRefreshTests: XCTestCase {
         XCTAssertEqual(undone.excludedStreamIDs, [1])
     }
 
+    func testRefreshRecomputesWhenStateChangesAndKeepsClearedSelectionOff() {
+        let category = LiveCategory(id: "general", name: "US: General")
+        let channels = [
+            LiveChannel(streamID: 35, name: ":Disney+ USA 35", categoryID: "general"),
+            LiveChannel(streamID: 36, name: "NFL: Giants vs Lions", categoryID: "general")
+        ]
+        let config = SmartSelectionConfig.default
+        let activeState = SmartSelectionState(excludedStreamIDs: [35], overrideCategoryIDs: [], config: config)
+        let activeInput = SmartSelectionRefresh.input(for: activeState)
+        XCTAssertEqual(
+            SmartSelectionRefresh.exclusions(channels: channels, categories: [category], input: activeInput),
+            [35]
+        )
+        XCTAssertFalse(SmartSelectionRefresh.shouldRecompute(current: activeInput, computedFor: activeInput))
+
+        let changedConfig = SmartSelectionConfig(countries: ["US"], sports: [.nhl], keepUnlabeled: true)
+        let changedInput = SmartSelectionRefresh.input(for: SmartSelectionState(
+            excludedStreamIDs: [35], overrideCategoryIDs: [], config: changedConfig
+        ))
+        XCTAssertTrue(SmartSelectionRefresh.shouldRecompute(current: changedInput, computedFor: activeInput))
+        XCTAssertEqual(
+            SmartSelectionRefresh.exclusions(channels: channels, categories: [category], input: changedInput),
+            [35, 36]
+        )
+
+        let overrideInput = SmartSelectionRefresh.input(for: SmartSelectionState(
+            excludedStreamIDs: [35], overrideCategoryIDs: ["general"], config: config
+        ))
+        XCTAssertTrue(SmartSelectionRefresh.shouldRecompute(current: overrideInput, computedFor: activeInput))
+        XCTAssertEqual(
+            SmartSelectionRefresh.exclusions(channels: channels, categories: [category], input: overrideInput),
+            []
+        )
+
+        let clearedInput = SmartSelectionRefresh.input(for: SmartSelectionState())
+        XCTAssertFalse(clearedInput.isActive)
+        XCTAssertTrue(SmartSelectionRefresh.shouldRecompute(current: clearedInput, computedFor: activeInput))
+        XCTAssertNil(SmartSelectionRefresh.exclusions(channels: channels, categories: [category], input: clearedInput))
+    }
+
     func testNoSmartSelectionStaysOff() {
         let category = LiveCategory(id: "general", name: "US: General")
         let channels = [LiveChannel(streamID: 35, name: ":Disney+ USA 35", categoryID: "general")]
