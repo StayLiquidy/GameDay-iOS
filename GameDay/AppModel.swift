@@ -492,8 +492,12 @@ final class AppModel: ObservableObject {
     }
 
     func matchedFeeds(for event: SportsEvent) async -> [MatchedFeed] {
-        if let cached = feedMatches[event.id] { return cached }
-        await matchRebuildTask?.value
+        while feedMatches[event.id] == nil {
+            guard let task = matchRebuildTask else { break }
+            let revision = matchIndexRevision
+            await task.value
+            if matchIndexRevision == revision { break }
+        }
         if let cached = feedMatches[event.id] { return cached }
         guard let index = matchIndex else { return [] }
         let allEvents = events
@@ -675,13 +679,45 @@ final class AppModel: ObservableObject {
 
     func refreshProviderGuideIfNeeded() async {
         guard let credentials, let providerID = currentProviderID else { return }
-        guard ProviderGuidePolicy.isRefreshDue(fetchedAt: providerGuideCache?.fetchedAt, now: Date()) else { return }
+        let now = Date()
+        guard ProviderGuidePolicy.shouldRefresh(
+            fetchedAt: providerGuideCache?.fetchedAt,
+            lastFailureAt: providerGuideLastFailureAt(providerID: providerID),
+            isAutomatic: true,
+            now: now
+        ) else { return }
         await refreshProviderGuide(credentials: credentials, providerID: providerID, allowsExpensiveNetwork: false)
     }
 
     func refreshProviderGuide() async {
         guard let credentials, let providerID = currentProviderID else { return }
+        guard ProviderGuidePolicy.shouldRefresh(
+            fetchedAt: providerGuideCache?.fetchedAt,
+            lastFailureAt: providerGuideLastFailureAt(providerID: providerID),
+            isAutomatic: false,
+            now: Date()
+        ) else { return }
         await refreshProviderGuide(credentials: credentials, providerID: providerID, allowsExpensiveNetwork: true)
+    }
+
+    private func providerGuideFailureKey(for providerID: String) -> String {
+        "providerGuideLastFailureAt.\(providerID)"
+    }
+
+    private func providerGuideLastFailureAt(providerID: String) -> Date? {
+        guard let interval = defaults.object(forKey: providerGuideFailureKey(for: providerID)) as? Double else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: interval)
+    }
+
+    private func setProviderGuideLastFailureAt(_ date: Date?, providerID: String) {
+        let key = providerGuideFailureKey(for: providerID)
+        if let date {
+            defaults.set(date.timeIntervalSince1970, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     private func refreshProviderGuide(
@@ -711,12 +747,24 @@ final class AppModel: ObservableObject {
                 channelIDs: channelIDs,
                 allowsExpensiveNetwork: allowsExpensiveNetwork
             )
-            guard credentials == self.credentials, currentProviderID == providerID else { return }
+            guard credentials == self.credentials, currentProviderID == providerID else {
+                if self.credentials == nil {
+                    await providerGuideStore.delete(providerID: providerID)
+                }
+                return
+            }
             providerGuideCache = cache
+            setProviderGuideLastFailureAt(nil, providerID: providerID)
             updateProviderGuideStatus()
             await rebuildGuideIndexes()
         } catch {
-            guard credentials == self.credentials, currentProviderID == providerID else { return }
+            guard credentials == self.credentials, currentProviderID == providerID else {
+                if self.credentials == nil {
+                    await providerGuideStore.delete(providerID: providerID)
+                }
+                return
+            }
+            setProviderGuideLastFailureAt(Date(), providerID: providerID)
             if let cache = providerGuideCache {
                 providerGuideStatus = "Provider guide kept from \(Self.providerGuideDateFormatter.string(from: cache.fetchedAt)) · refresh failed"
             } else {
@@ -881,6 +929,7 @@ final class AppModel: ObservableObject {
         try? keychain.deleteCredentials()
         Task { await catalogStore.delete() }
         if let guideProviderID {
+            setProviderGuideLastFailureAt(nil, providerID: guideProviderID)
             Task { await providerGuideStore.delete(providerID: guideProviderID) }
         }
         credentials = nil

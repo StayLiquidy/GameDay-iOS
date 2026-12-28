@@ -8,10 +8,23 @@ struct ProviderGuideCache: Codable, Sendable {
 
 enum ProviderGuidePolicy {
     static let maximumAge: TimeInterval = 12 * 3600
+    static let failureRetryDelay: TimeInterval = 30 * 60
 
     static func isRefreshDue(fetchedAt: Date?, now: Date) -> Bool {
         guard let fetchedAt, fetchedAt <= now else { return true }
         return now.timeIntervalSince(fetchedAt) >= maximumAge
+    }
+
+    static func shouldRefresh(
+        fetchedAt: Date?,
+        lastFailureAt: Date?,
+        isAutomatic: Bool,
+        now: Date
+    ) -> Bool {
+        guard isAutomatic else { return true }
+        guard isRefreshDue(fetchedAt: fetchedAt, now: now) else { return false }
+        guard let lastFailureAt, lastFailureAt <= now else { return true }
+        return now.timeIntervalSince(lastFailureAt) >= failureRetryDelay
     }
 }
 
@@ -24,6 +37,7 @@ enum GuideProgrammeSelection {
 actor ProviderGuideStore {
     private let baseURL: URL
     private let session: URLSession?
+    private var deletionGenerations: [String: Int] = [:]
 
     init(directory: URL? = nil, session: URLSession? = nil) {
         if let directory {
@@ -46,6 +60,7 @@ actor ProviderGuideStore {
         channelIDs: Set<String>,
         allowsExpensiveNetwork: Bool
     ) async throws -> ProviderGuideCache {
+        let generation = deletionGenerations[providerID, default: 0]
         let url = try credentials.guideURL()
         let session = self.session ?? makeSession(allowsExpensiveNetwork: allowsExpensiveNetwork)
         let (temporaryURL, response) = try await session.download(from: url)
@@ -56,12 +71,16 @@ actor ProviderGuideStore {
         let programmes = try await Task.detached(priority: .userInitiated) {
             try XMLTVParser.parse(fileURL: temporaryURL, channelIDs: channelIDs)
         }.value
+        guard deletionGenerations[providerID, default: 0] == generation else {
+            throw CancellationError()
+        }
         let cache = ProviderGuideCache(providerID: providerID, fetchedAt: Date(), programmes: programmes)
         try save(cache)
         return cache
     }
 
     func delete(providerID: String) {
+        deletionGenerations[providerID, default: 0] += 1
         try? FileManager.default.removeItem(at: cacheURL(for: providerID))
     }
 

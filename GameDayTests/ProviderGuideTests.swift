@@ -109,6 +109,43 @@ final class ProviderGuideTests: XCTestCase {
         XCTAssertEqual(ProviderGuidePolicy.maximumAge, 12 * 3600)
     }
 
+    func testAutomaticRefreshWaitsThirtyMinutesAfterFailure() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let staleFetch = now.addingTimeInterval(-13 * 3600)
+        let recentFailure = now.addingTimeInterval(-(30 * 60 - 1))
+        XCTAssertFalse(ProviderGuidePolicy.shouldRefresh(
+            fetchedAt: staleFetch,
+            lastFailureAt: recentFailure,
+            isAutomatic: true,
+            now: now
+        ))
+        XCTAssertTrue(ProviderGuidePolicy.shouldRefresh(
+            fetchedAt: staleFetch,
+            lastFailureAt: now.addingTimeInterval(-30 * 60),
+            isAutomatic: true,
+            now: now
+        ))
+        XCTAssertTrue(ProviderGuidePolicy.shouldRefresh(
+            fetchedAt: staleFetch,
+            lastFailureAt: nil,
+            isAutomatic: true,
+            now: now
+        ))
+        XCTAssertFalse(ProviderGuidePolicy.shouldRefresh(
+            fetchedAt: now.addingTimeInterval(-3600),
+            lastFailureAt: nil,
+            isAutomatic: true,
+            now: now
+        ))
+        XCTAssertTrue(ProviderGuidePolicy.shouldRefresh(
+            fetchedAt: staleFetch,
+            lastFailureAt: recentFailure,
+            isAutomatic: false,
+            now: now
+        ))
+        XCTAssertEqual(ProviderGuidePolicy.failureRetryDelay, 30 * 60)
+    }
+
     func testDescriptionsAreTrimmedTo300Characters() throws {
         let longDescription = String(repeating: "a", count: 400)
         let programmes = try XMLTVParser.parse(

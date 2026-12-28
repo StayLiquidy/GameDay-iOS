@@ -28,8 +28,13 @@ private struct CompiledRegexBox: @unchecked Sendable {
     }
 }
 
+private struct TeamAlias: Hashable, Sendable {
+    let tokens: [String]
+    let requiresFollowerCheck: Bool
+}
+
 private struct TeamPattern: Sendable {
-    let aliases: [[String]]
+    let aliases: [TeamAlias]
     let abbreviation: String
 
     init(team: SportsTeam) {
@@ -38,15 +43,16 @@ private struct TeamPattern: Sendable {
         let abbreviationTokens = MatchText.tokens(team.abbreviation)
         let abbreviation = abbreviationTokens.first ?? ""
 
-        var values = Set<[String]>()
-        if !full.isEmpty { values.insert(full) }
-        if !short.isEmpty { values.insert(short) }
-        if !full.isEmpty, !short.isEmpty, full.count > short.count, Array(full.prefix(short.count)) == short {
-            let remainder = Array(full.dropFirst(short.count))
-            if !remainder.isEmpty { values.insert(remainder) }
+        var values = Set<TeamAlias>()
+        if !full.isEmpty {
+            values.insert(TeamAlias(tokens: full, requiresFollowerCheck: false))
+        }
+        let shortIsLeadingPart = !short.isEmpty && full.count > short.count && Array(full.prefix(short.count)) == short
+        if !short.isEmpty {
+            values.insert(TeamAlias(tokens: short, requiresFollowerCheck: shortIsLeadingPart))
         }
         if short.isEmpty, let last = full.last, full.count > 1 {
-            values.insert([last])
+            values.insert(TeamAlias(tokens: [last], requiresFollowerCheck: false))
         }
         let combined = MatchText.tokens("\(team.name) \(team.shortName)")
         for (key, aliases) in TeamPattern.nicknameAliases {
@@ -54,17 +60,19 @@ private struct TeamPattern: Sendable {
             if MatchText.containsPhrase(keyTokens, in: full) || MatchText.containsPhrase(keyTokens, in: combined) {
                 for alias in aliases {
                     let tokens = MatchText.tokens(alias)
-                    if !tokens.isEmpty { values.insert(tokens) }
+                    if !tokens.isEmpty {
+                        values.insert(TeamAlias(tokens: tokens, requiresFollowerCheck: false))
+                    }
                 }
             }
         }
         if !abbreviation.isEmpty {
             let abbreviationAlias = [abbreviation]
             if short != abbreviationAlias || short.isEmpty {
-                values.remove(abbreviationAlias)
+                values = values.filter { $0.tokens != abbreviationAlias }
             }
         }
-        self.aliases = values.filter { !$0.isEmpty }
+        self.aliases = values.filter { !$0.tokens.isEmpty }
         self.abbreviation = abbreviation
     }
 
@@ -175,18 +183,27 @@ private enum MatchText {
     }
 
     private static func aliasMatches(
-        alias: [String],
+        alias: TeamAlias,
         owner: Int,
         patterns: [TeamPattern],
         tokens: [String],
         skipShadow: Bool
     ) -> Bool {
-        guard !alias.isEmpty, tokens.count >= alias.count else { return false }
-        let limit = tokens.count - alias.count
+        let aliasTokens = alias.tokens
+        guard !aliasTokens.isEmpty, tokens.count >= aliasTokens.count else { return false }
+        let limit = tokens.count - aliasTokens.count
         var start = 0
         while start <= limit {
-            if matches(alias, at: start, in: tokens) {
-                if skipShadow || occurrenceIsValid(alias: alias, owner: owner, at: start, patterns: patterns, tokens: tokens) {
+            if matches(aliasTokens, at: start, in: tokens) {
+                let checkFollowers = !skipShadow && alias.requiresFollowerCheck
+                if occurrenceIsValid(
+                    alias: alias,
+                    owner: owner,
+                    at: start,
+                    patterns: patterns,
+                    tokens: tokens,
+                    checkFollowers: checkFollowers
+                ) {
                     return true
                 }
             }
@@ -195,24 +212,56 @@ private enum MatchText {
         return false
     }
 
+    private static let leadingQualifiers: Set<String> = [
+        "north", "south", "east", "west",
+        "northern", "southern", "eastern", "western",
+        "central", "new", "old", "upper", "lower", "mid", "middle",
+        "greater", "great", "metro", "inner", "outer", "upstate", "downstate",
+        "northwest", "northeast", "southwest", "southeast",
+        "northwestern", "northeastern", "southwestern", "southeastern"
+    ]
+
     private static func occurrenceIsValid(
-        alias: [String],
+        alias: TeamAlias,
         owner: Int,
         at start: Int,
         patterns: [TeamPattern],
-        tokens: [String]
+        tokens: [String],
+        checkFollowers: Bool
     ) -> Bool {
-        for longer in patterns[owner].aliases where longer.count > alias.count && longer.starts(with: alias) {
-            if matches(longer, at: start, in: tokens) { return true }
+        let aliasTokens = alias.tokens
+        if start > 0 {
+            let previous = tokens[start - 1]
+            if leadingQualifiers.contains(previous) {
+                var coveredByOwnAlias = false
+                for longer in patterns[owner].aliases where longer.tokens.count >= aliasTokens.count + 1 {
+                    let maxOffset = longer.tokens.count - aliasTokens.count
+                    if maxOffset >= 1 {
+                        for offset in 1...maxOffset where longer.tokens[offset - 1] == previous {
+                            if Array(longer.tokens[offset..<(offset + aliasTokens.count)]) == aliasTokens,
+                               matches(longer.tokens, at: start - offset, in: tokens) {
+                                coveredByOwnAlias = true
+                                break
+                            }
+                        }
+                    }
+                    if coveredByOwnAlias { break }
+                }
+                if !coveredByOwnAlias { return false }
+            }
         }
-        let end = start + alias.count
+        guard checkFollowers else { return true }
+        for longer in patterns[owner].aliases where longer.tokens.count > aliasTokens.count && longer.tokens.starts(with: aliasTokens) {
+            if matches(longer.tokens, at: start, in: tokens) { return true }
+        }
+        let end = start + aliasTokens.count
         guard end < tokens.count else { return true }
         let next = tokens[end]
         if allowedFollowers.contains(next) { return true }
         if next.contains(where: { $0.isNumber }) { return true }
         for pattern in patterns {
-            for otherAlias in pattern.aliases where otherAlias.first == next {
-                if matches(otherAlias, at: end, in: tokens) { return true }
+            for otherAlias in pattern.aliases where otherAlias.tokens.first == next {
+                if matches(otherAlias.tokens, at: end, in: tokens) { return true }
             }
         }
         return false
@@ -224,16 +273,28 @@ private enum MatchText {
         "nba", "wnba", "nhl", "mlb", "ufc", "mma", "soccer", "football", "basketball", "hockey",
         "baseball", "sports", "sport", "network", "hd", "fhd", "uhd", "4k", "1080", "720", "live",
         "tv", "channel", "ppv", "event", "events", "stream", "game", "pass", "plus",
+        "sd", "hevc", "raw", "backup", "feed", "home", "away", "week",
+        "tnt", "tbs", "trutv", "cbssn", "btn", "sec", "acc", "peacock", "prime", "dazn", "max", "disney",
         "am", "pm", "et", "est", "edt", "ct", "cst", "pt", "pst", "mt", "mst", "gmt", "utc",
         "uk", "us", "ca", "usa", "canada",
         "mon", "tue", "wed", "thu", "fri", "sat", "sun",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+        "january", "february", "march", "april", "june", "july", "august",
+        "september", "october", "november", "december",
         "today", "tonight", "now", "next", "end", "all", "final", "redzone", "audio",
         "english", "arabic", "french", "spanish"
     ]
 }
 
 struct ChannelMatchIndex: Sendable {
+    private struct NetworkSpec: Sendable {
+        let broadcast: String
+        let canonical: String
+        let patterns: [[String]]
+        let allowsStationNumber: Bool
+    }
+
     private struct GuideEntry: Sendable {
         let start: Date
         let stop: Date
@@ -243,9 +304,12 @@ struct ChannelMatchIndex: Sendable {
     private struct IndexedChannel: Sendable {
         let match: MatchChannel
         let label: ChannelLabel
+        let nameTokens: [String]
         let labelTokens: [String]
+        let categoryTokens: [String]
         let carrierTokens: [String]
         let callLetters: Bool
+        let isLocalAffiliate: Bool
         let labelSports: Set<Sport>
         let categorySports: Set<Sport>
         let countryCode: String?
@@ -275,7 +339,8 @@ struct ChannelMatchIndex: Sendable {
         for (index, match) in matchChannels.enumerated() {
             let channel = match.channel
             let label = ChannelLabelParser.parse(channel.name, labelUpdatedAt: channel.labelUpdatedAt, now: now)
-            var labelTokens = MatchText.tokens(channel.name)
+            let nameTokens = MatchText.tokens(channel.name)
+            var labelTokens = nameTokens
             if let guideTitle = match.guideTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !guideTitle.isEmpty {
                 labelTokens.append("|")
                 labelTokens.append(contentsOf: MatchText.tokens(guideTitle))
@@ -314,12 +379,20 @@ struct ChannelMatchIndex: Sendable {
                 plusText = nil
             }
             let multiEvent = Self.isMultiEventService(tokens: carrierTokens, foldedText: plusText)
+            let callLetters = Self.hasCallLetters(channel.name)
             let indexedChannel = IndexedChannel(
                 match: match,
                 label: label,
+                nameTokens: nameTokens,
                 labelTokens: labelTokens,
+                categoryTokens: categoryTokens,
                 carrierTokens: carrierTokens,
-                callLetters: Self.hasCallLetters(channel.name),
+                callLetters: callLetters,
+                isLocalAffiliate: Self.isLocalAffiliate(
+                    channelName: channel.name,
+                    nameTokens: nameTokens,
+                    callLetters: callLetters
+                ),
                 labelSports: labelSports,
                 categorySports: categorySports,
                 countryCode: country,
@@ -371,8 +444,8 @@ struct ChannelMatchIndex: Sendable {
 
         var candidates = Set<Int>()
         for pattern in patterns {
-            for alias in pattern.aliases where !alias.isEmpty {
-                let tokens = alias.filter { Self.isIndexable($0) }
+            for alias in pattern.aliases where !alias.tokens.isEmpty {
+                let tokens = alias.tokens.filter { Self.isIndexable($0) }
                 guard !tokens.isEmpty else { continue }
                 var labelCandidates: Set<Int>?
                 var guideCandidates: Set<Int>?
@@ -419,14 +492,17 @@ struct ChannelMatchIndex: Sendable {
         guard !candidates.isEmpty else { return [] }
 
         var matches: [(feed: MatchedFeed, info: IndexedChannel)] = []
+        var networkLocalAffiliateIDs = Set<Int>()
         for index in candidates {
             let info = channels[index]
             let label = info.label
             if label.hasEnded || label.isPlaceholder { continue }
-            if !info.labelSports.isEmpty {
-                if !info.labelSports.contains(event.sport) { continue }
-            } else if !info.categorySports.isEmpty {
-                if !info.categorySports.contains(event.sport) { continue }
+            if !Self.sportsCompatible(sports: info.labelSports, tokens: info.labelTokens, eventSport: event.sport) {
+                continue
+            }
+            if info.labelSports.isEmpty,
+               !Self.sportsCompatible(sports: info.categorySports, tokens: info.categoryTokens, eventSport: event.sport) {
+                continue
             }
 
             let labelHits = MatchText.teamHits(
@@ -479,17 +555,23 @@ struct ChannelMatchIndex: Sendable {
                     ))
                     continue
                 }
-            } else if labelHitCount == 0, let network = networkMatch(for: info, event: event), !info.multiEventService {
+            }
+            if labelHitCount == 0, !info.multiEventService,
+               let network = networkEvidenceMatch(for: info, event: event, preferredCountries: preferred) {
                 if exclusiveNetworks.contains(where: { MatchText.networkKey($0) == MatchText.networkKey(network) }) {
+                    let local = info.isLocalAffiliate
                     matches.append((
                         MatchedFeed(
                             channel: info.match.channel,
-                            confidence: 65,
-                            reason: "National channel carries \(network)",
+                            confidence: local ? 60 : 65,
+                            reason: local ? "Local affiliate carries \(network)" : "National channel carries \(network)",
                             tier: .likely
                         ),
                         info
                     ))
+                    if local {
+                        networkLocalAffiliateIDs.insert(info.match.channel.id)
+                    }
                     continue
                 }
             }
@@ -516,7 +598,15 @@ struct ChannelMatchIndex: Sendable {
                 ))
             }
         }
-        return sorted(matches, preferredCountries: preferred)
+        let sortedFeeds = sorted(matches, preferredCountries: preferred)
+        guard !networkLocalAffiliateIDs.isEmpty else { return sortedFeeds }
+        var keptLocal = 0
+        return sortedFeeds.filter { feed in
+            guard networkLocalAffiliateIDs.contains(feed.channel.id) else { return true }
+            guard keptLocal < 10 else { return false }
+            keptLocal += 1
+            return true
+        }
     }
 
     private func guideHits(
@@ -542,12 +632,24 @@ struct ChannelMatchIndex: Sendable {
         for broadcast in event.broadcasts {
             let trimmed = broadcast.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, !Self.isMultiEventService(text: trimmed) else { continue }
-            let tokens = MatchText.tokens(trimmed)
-            if MatchText.containsPhrase(tokens, in: info.carrierTokens) {
+            guard let spec = Self.networkSpec(for: trimmed) else { continue }
+            if Self.containsNetwork(spec: spec, in: info.nameTokens) {
                 return trimmed
             }
         }
         return nil
+    }
+
+    private func networkEvidenceMatch(
+        for info: IndexedChannel,
+        event: SportsEvent,
+        preferredCountries: Set<String>
+    ) -> String? {
+        if info.label.slot != nil && info.label.eventText != nil { return nil }
+        if info.label.date != nil { return nil }
+        if info.nameTokens.contains(where: { Self.versusSeparators.contains($0) }) { return nil }
+        if let country = info.countryCode, !preferredCountries.contains(country.uppercased()) { return nil }
+        return networkMatch(for: info, event: event)
     }
 
     private func fallbackFeeds(
@@ -570,10 +672,12 @@ struct ChannelMatchIndex: Sendable {
             let info = channels[index]
             let label = info.label
             if label.hasEnded || label.isPlaceholder { continue }
-            if !info.labelSports.isEmpty {
-                if !info.labelSports.contains(event.sport) { continue }
-            } else if !info.categorySports.isEmpty {
-                if !info.categorySports.contains(event.sport) { continue }
+            if !Self.sportsCompatible(sports: info.labelSports, tokens: info.labelTokens, eventSport: event.sport) {
+                continue
+            }
+            if info.labelSports.isEmpty,
+               !Self.sportsCompatible(sports: info.categorySports, tokens: info.categoryTokens, eventSport: event.sport) {
+                continue
             }
             let labelSet = Set(info.labelTokens)
             let labelHits = words.filter { labelSet.contains($0) }.count
@@ -634,6 +738,7 @@ struct ChannelMatchIndex: Sendable {
             let rightUS = rightCountry == "US"
             if leftUS != rightUS { return leftUS && !rightUS }
             if left.info.isEnglish != right.info.isEnglish { return left.info.isEnglish && !right.info.isEnglish }
+            if left.info.isLocalAffiliate != right.info.isLocalAffiliate { return !left.info.isLocalAffiliate }
             if left.info.qualityRank != right.info.qualityRank { return left.info.qualityRank < right.info.qualityRank }
             let leftName = MatchText.sortName(left.feed.channel.name)
             let rightName = MatchText.sortName(right.feed.channel.name)
@@ -720,11 +825,168 @@ struct ChannelMatchIndex: Sendable {
     private static func qualityRank(tokens: [String]) -> Int {
         var rank = 3
         for token in tokens {
-            if token == "4k" || token == "uhd" { return 0 }
-            if token == "fhd" || token == "1080" { rank = min(rank, 1) }
-            else if token == "hd" || token == "720" { rank = min(rank, 2) }
+            if token == "4k" || token == "uhd" || token == "2160p" { return 0 }
+            if token == "fhd" || token == "1080" || token == "1080p" { rank = min(rank, 1) }
+            else if token == "hd" || token == "720" || token == "720p" { rank = min(rank, 2) }
         }
         return rank
+    }
+
+    private static let versusSeparators: Set<String> = ["@", "-", "vs", "v", "at"]
+
+    private static let explicitSoccerTokens: Set<String> = ["soccer", "mls", "bundesliga"]
+
+    private static let explicitSoccerPhrases: [[String]] = [
+        ["premier", "league"], ["la", "liga"], ["champions", "league"], ["serie", "a"], ["ligue", "1"]
+    ]
+
+    private static let ambiguousFootballSports: Set<Sport> = [.nfl, .ncaaf, .soccer]
+
+    private static func sportsCompatible(sports: Set<Sport>, tokens: [String], eventSport: Sport) -> Bool {
+        if sports.isEmpty { return true }
+        if sports.contains(eventSport) { return true }
+        guard sports == [.soccer],
+              ambiguousFootballSports.contains(eventSport),
+              tokens.contains("football") else {
+            return false
+        }
+        if tokens.contains(where: { explicitSoccerTokens.contains($0) }) { return false }
+        if explicitSoccerPhrases.contains(where: { MatchText.containsPhrase($0, in: tokens) }) { return false }
+        return true
+    }
+
+    private static let callSignRegex = CompiledRegexBox(#"\b[WK][A-Z]{2,3}\b"#)
+
+    private static let majorStationNumberNetworks: Set<String> = ["abc", "cbs", "nbc", "fox", "cw"]
+
+    private static func isLocalAffiliate(channelName: String, nameTokens: [String], callLetters: Bool) -> Bool {
+        if callLetters { return true }
+        if channelName.contains("["), channelName.contains("]") { return true }
+        if channelName.contains("W") || channelName.contains("K"), callSignRegex.matches(channelName) {
+            return true
+        }
+        for index in nameTokens.indices where majorStationNumberNetworks.contains(nameTokens[index]) {
+            if index + 1 < nameTokens.count, isNumberToken(nameTokens[index + 1]) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isNumberToken(_ token: String) -> Bool {
+        !token.isEmpty && token.allSatisfy { $0.isNumber }
+    }
+
+    private static let siblingNetworkFollowers: Set<String> = [
+        "news", "deportes", "sports", "sport", "radio", "business", "weather", "classic", "ocho"
+    ]
+
+    private static func networkSpec(for broadcast: String) -> NetworkSpec? {
+        let trimmed = broadcast.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tokens = MatchText.tokens(trimmed)
+        guard !tokens.isEmpty else { return nil }
+        let key = tokens.joined(separator: " ")
+        switch key {
+        case "fs1", "fox sports 1":
+            return NetworkSpec(
+                broadcast: trimmed,
+                canonical: "fs1",
+                patterns: [["fs1"], ["fox", "sports", "1"]],
+                allowsStationNumber: false
+            )
+        case "fs2", "fox sports 2":
+            return NetworkSpec(
+                broadcast: trimmed,
+                canonical: "fs2",
+                patterns: [["fs2"], ["fox", "sports", "2"]],
+                allowsStationNumber: false
+            )
+        case "cbssn", "cbs sports network":
+            return NetworkSpec(
+                broadcast: trimmed,
+                canonical: "cbssn",
+                patterns: [["cbssn"], ["cbs", "sports", "network"]],
+                allowsStationNumber: false
+            )
+        case "btn", "big ten network":
+            return NetworkSpec(
+                broadcast: trimmed,
+                canonical: "btn",
+                patterns: [["btn"], ["big", "ten", "network"]],
+                allowsStationNumber: false
+            )
+        case "sec", "sec network":
+            return NetworkSpec(
+                broadcast: trimmed,
+                canonical: "sec",
+                patterns: [["sec"], ["sec", "network"]],
+                allowsStationNumber: false
+            )
+        case "acc", "acc network":
+            return NetworkSpec(
+                broadcast: trimmed,
+                canonical: "acc",
+                patterns: [["acc"], ["acc", "network"]],
+                allowsStationNumber: false
+            )
+        case "espn2", "espn 2":
+            return NetworkSpec(
+                broadcast: trimmed,
+                canonical: "espn2",
+                patterns: [["espn2"], ["espn", "2"]],
+                allowsStationNumber: false
+            )
+        default:
+            let canonical = key
+            return NetworkSpec(
+                broadcast: trimmed,
+                canonical: canonical,
+                patterns: [tokens],
+                allowsStationNumber: majorStationNumberNetworks.contains(canonical)
+            )
+        }
+    }
+
+    private static func containsNetwork(spec: NetworkSpec, in tokens: [String]) -> Bool {
+        for pattern in spec.patterns where tokens.count >= pattern.count {
+            let limit = tokens.count - pattern.count
+            var start = 0
+            while start <= limit {
+                if MatchText.matches(pattern, at: start, in: tokens),
+                   occurrenceIsNetworkEvidence(pattern: pattern, at: start, in: tokens, spec: spec) {
+                    return true
+                }
+                start += 1
+            }
+        }
+        return false
+    }
+
+    private static func occurrenceIsNetworkEvidence(
+        pattern: [String],
+        at start: Int,
+        in tokens: [String],
+        spec: NetworkSpec
+    ) -> Bool {
+        let followerIndex = start + pattern.count
+        guard followerIndex < tokens.count else { return true }
+        let follower = tokens[followerIndex]
+        var advance = 0
+        if isNumberToken(follower) {
+            if spec.allowsStationNumber {
+                advance = 1
+            } else if spec.canonical == "espn" {
+                guard follower == "1" else { return false }
+                advance = 1
+            } else {
+                return false
+            }
+        }
+        let checkIndex = followerIndex + advance
+        if checkIndex < tokens.count {
+            if siblingNetworkFollowers.contains(tokens[checkIndex]) { return false }
+        }
+        return true
     }
 
     private static let multiEventSingleTokens: Set<String> = [

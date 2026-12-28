@@ -55,7 +55,7 @@ final class GameMatcherTests: XCTestCase {
         )
     }
 
-    func testSundaySlateFirstFeedIsUSGamePass() {
+    func testSundaySlateFirstFeedIsConfirmedUSEnglishAndGamePassConfirmed() {
         let index = SundaySlateFixture.makeIndex()
         let expectedPrefixes: [String: String] = [
             "tb-atl": "NFL Game Pass 1 :",
@@ -80,11 +80,28 @@ final class GameMatcherTests: XCTestCase {
                 continue
             }
             XCTAssertEqual(first.tier, .confirmed, event.title)
+            let matchChannel = SundaySlateFixture.matchChannels.first { $0.channel.id == first.channel.id }
+            let categoryName = matchChannel?.categoryName ?? ""
+            let combined = "\(first.channel.name) \(categoryName)"
+            let isUS = categoryName.hasPrefix("|US|")
+                || first.channel.name.hasPrefix("|US|")
+                || first.channel.name.hasPrefix("US ")
+            XCTAssertTrue(isUS, "\(event.title) first feed is not US: \(first.channel.name) [\(categoryName)]")
+            let lower = combined.lowercased()
+            let nonEnglish = ["arabic", "francais", "espanol", "deutsch", "castellano"]
+            XCTAssertFalse(nonEnglish.contains { lower.contains($0) }, "\(event.title) first feed is not English: \(first.channel.name)")
+            let text = " \(SportsText.normalize(first.channel.name)) "
+            for team in event.teams {
+                let full = SportsText.normalize(team.name)
+                let short = SportsText.normalize(team.shortName)
+                let namesTeam = (!full.isEmpty && text.contains(" \(full) "))
+                    || (!short.isEmpty && text.contains(" \(short) "))
+                XCTAssertTrue(namesTeam, "\(event.title) first feed \(first.channel.name) does not name \(team.name)")
+            }
             let expected = expectedPrefixes[event.id] ?? ""
-            XCTAssertTrue(
-                first.channel.name.hasPrefix(expected),
-                "\(event.title) chose \(first.channel.name), expected \(expected)"
-            )
+            let gamePass = feeds.first { $0.channel.name.hasPrefix(expected) }
+            XCTAssertNotNil(gamePass, "\(event.title) missing \(expected)")
+            XCTAssertEqual(gamePass?.tier, .confirmed, "\(event.title) Game Pass feed is not confirmed")
         }
     }
 
