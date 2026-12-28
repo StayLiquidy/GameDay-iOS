@@ -109,8 +109,7 @@ final class AppModel: ObservableObject {
     private var credentials: ProviderCredentials?
     private var smartOverrideCategoryIDs = Set<String>()
     private var smartOverridesNeedInference = true
-    private var previousSmartExcludedStreamIDs: Set<Int>?
-    private var previousSmartOverrideCategoryIDs: Set<String>?
+    private var previousSmartSelection: SmartSelectionUndo?
     private var restoreAttempted = false
     private var categoryNames: [String: String] = [:]
     private var channelCounts: [String: Int] = [:]
@@ -426,26 +425,37 @@ final class AppModel: ObservableObject {
         }.value
     }
 
+    var canUndoSmartSelection: Bool { previousSmartSelection != nil }
+
     func applySmartSelection(_ result: SmartSelectionResult) {
-        previousSmartExcludedStreamIDs = smartExcludedStreamIDs
-        previousSmartOverrideCategoryIDs = smartOverrideCategoryIDs
-        smartExcludedStreamIDs = result.excludedIDs
-        smartOverrideCategoryIDs = []
-        smartConfig = result.config
+        let transition = SmartSelectionStateTransitions.apply(result, to: smartSelectionState)
+        previousSmartSelection = transition.undo
+        smartSelectionState = transition.state
         persistLineupPreferences()
         rebuildEnabledChannelCount()
     }
 
-    var canUndoSmartSelection: Bool { previousSmartExcludedStreamIDs != nil }
-
     func undoSmartSelection() {
-        guard let previous = previousSmartExcludedStreamIDs else { return }
-        smartExcludedStreamIDs = previous
-        smartOverrideCategoryIDs = previousSmartOverrideCategoryIDs ?? []
-        previousSmartExcludedStreamIDs = nil
-        previousSmartOverrideCategoryIDs = nil
+        guard let undo = previousSmartSelection else { return }
+        smartSelectionState = SmartSelectionStateTransitions.undo(undo)
+        previousSmartSelection = nil
         persistLineupPreferences()
         rebuildEnabledChannelCount()
+    }
+
+    private var smartSelectionState: SmartSelectionState {
+        get {
+            SmartSelectionState(
+                excludedStreamIDs: smartExcludedStreamIDs,
+                overrideCategoryIDs: smartOverrideCategoryIDs,
+                config: smartConfig
+            )
+        }
+        set {
+            smartExcludedStreamIDs = newValue.excludedStreamIDs
+            smartOverrideCategoryIDs = newValue.overrideCategoryIDs
+            smartConfig = newValue.config
+        }
     }
 
     func matchedFeeds(for event: SportsEvent) async -> [MatchedFeed] {

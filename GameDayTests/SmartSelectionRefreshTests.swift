@@ -72,6 +72,28 @@ final class SmartSelectionRefreshTests: XCTestCase {
         XCTAssertEqual(overrides, ["overridden"])
     }
 
+    func testUndoRestoresPreviousConfigAndOverrides() {
+        let previousConfig = SmartSelectionConfig(countries: ["US"], sports: [.nfl], keepUnlabeled: true)
+        let previous = SmartSelectionState(
+            excludedStreamIDs: [1],
+            overrideCategoryIDs: ["cat-a"],
+            config: previousConfig
+        )
+        let nextConfig = SmartSelectionConfig(countries: ["UK"], sports: [.soccer], keepUnlabeled: false)
+        let result = SmartSelectionResult(config: nextConfig, excludedIDs: [2, 3], rows: [], keptCount: 10)
+
+        let applied = SmartSelectionStateTransitions.apply(result, to: previous)
+        XCTAssertEqual(applied.state.excludedStreamIDs, [2, 3])
+        XCTAssertEqual(applied.state.overrideCategoryIDs, [])
+        XCTAssertEqual(applied.state.config, nextConfig)
+
+        let undone = SmartSelectionStateTransitions.undo(applied.undo)
+        XCTAssertEqual(undone, previous)
+        XCTAssertEqual(undone.config, previousConfig)
+        XCTAssertEqual(undone.overrideCategoryIDs, ["cat-a"])
+        XCTAssertEqual(undone.excludedStreamIDs, [1])
+    }
+
     func testNoSmartSelectionStaysOff() {
         let category = LiveCategory(id: "general", name: "US: General")
         let channels = [LiveChannel(streamID: 35, name: ":Disney+ USA 35", categoryID: "general")]

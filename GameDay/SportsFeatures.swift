@@ -138,6 +138,45 @@ struct SmartSelectionResult: Sendable {
     let keptCount: Int
 }
 
+struct SmartSelectionState: Equatable, Sendable {
+    var excludedStreamIDs: Set<Int>
+    var overrideCategoryIDs: Set<String>
+    var config: SmartSelectionConfig
+
+    init(
+        excludedStreamIDs: Set<Int> = [],
+        overrideCategoryIDs: Set<String> = [],
+        config: SmartSelectionConfig = .default
+    ) {
+        self.excludedStreamIDs = excludedStreamIDs
+        self.overrideCategoryIDs = overrideCategoryIDs
+        self.config = config
+    }
+}
+
+struct SmartSelectionUndo: Equatable, Sendable {
+    let previous: SmartSelectionState
+}
+
+enum SmartSelectionStateTransitions {
+    static func apply(
+        _ result: SmartSelectionResult,
+        to current: SmartSelectionState
+    ) -> (state: SmartSelectionState, undo: SmartSelectionUndo) {
+        let undo = SmartSelectionUndo(previous: current)
+        let state = SmartSelectionState(
+            excludedStreamIDs: result.excludedIDs,
+            overrideCategoryIDs: [],
+            config: result.config
+        )
+        return (state, undo)
+    }
+
+    static func undo(_ undo: SmartSelectionUndo) -> SmartSelectionState {
+        undo.previous
+    }
+}
+
 enum SportsText {
     static func normalize(_ value: String) -> String {
         value
