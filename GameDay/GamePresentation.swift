@@ -63,12 +63,14 @@ enum GamePresentation {
     static func timeText(_ event: SportsEvent, now: Date, calendar: Calendar = .current) -> String {
         if event.isLive { return event.status }
         if event.state == "post" { return event.status.isEmpty ? "Final" : event.status }
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = calendar.isDate(event.start, inSameDayAs: now) ? "h:mm a" : "EEE h:mm a"
-        return formatter.string(from: event.start)
+        // Built from components: a DateFormatter per row would cost frames while scrolling.
+        let parts = calendar.dateComponents([.weekday, .hour, .minute], from: event.start)
+        let hour = parts.hour ?? 0
+        let minute = parts.minute ?? 0
+        let clock = "\((hour + 11) % 12 + 1):\(minute < 10 ? "0" : "")\(minute) \(hour < 12 ? "AM" : "PM")"
+        if calendar.isDate(event.start, inSameDayAs: now) { return clock }
+        let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        return "\(weekdays[((parts.weekday ?? 1) - 1) % 7]) \(clock)"
     }
 
     static func accessibilityLabel(

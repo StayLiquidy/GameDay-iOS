@@ -26,6 +26,7 @@ struct MainTabView: View {
             case "game", "game-bottom": openDemoGame("demo-backups")
             case "game-likely": openDemoGame("demo-likely")
             case "game-nofeed": openDemoGame("demo-nofeed")
+            case "search": openDemoGame("demo-backups")
             case "connections", "tvguide": tab = 2
             default: break
             }
@@ -109,6 +110,7 @@ struct FindGamesView: View {
                     .listRowSeparator(.hidden)
                     if browserMode == .games && sports.count > 1 { sportChips }
                 }
+                .listRowBackground(GameDayTheme.background)
 
                 if browserMode == .games {
                     games
@@ -128,6 +130,8 @@ struct FindGamesView: View {
                 }
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(GameDayTheme.background)
 #if DEBUG
             .task {
                 guard DemoScreen.current?.hasPrefix("list-1pm") == true else { return }
@@ -215,6 +219,7 @@ struct FindGamesView: View {
                             NavigationLink(value: event) { GameRow(event: event, showSport: sport == .all) }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) { FavoriteTeamButtons(event: event) }
                                 .contextMenu { FavoriteTeamButtons(event: event) }
+                                .listRowBackground(GameDayTheme.background)
                         }
                     }
                 } header: {
@@ -247,11 +252,7 @@ struct FindGamesView: View {
         .font(.headline)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .foregroundStyle(GameDayTheme.lightPurple)
-        .textCase(nil)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .background(GameDayTheme.background)
-        .listRowInsets(EdgeInsets())
+        .pinnedSectionHeader()
         .accessibilityAddTraits(.isHeader)
     }
 

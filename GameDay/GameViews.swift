@@ -165,6 +165,17 @@ struct FavoriteTeamButtons: View {
     }
 }
 
+extension View {
+    /// A section header that stays opaque while it is pinned over scrolling rows.
+    func pinnedSectionHeader() -> some View {
+        textCase(nil)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .background(GameDayTheme.background)
+            .listRowInsets(EdgeInsets())
+    }
+}
+
 /// One provider feed on the game screen.
 struct FeedSummary: View {
     @EnvironmentObject private var model: AppModel

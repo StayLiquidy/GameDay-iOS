@@ -344,6 +344,9 @@ struct EventWatchView: View {
     @State private var activeEngine: PlaybackEngine?
     @State private var loadingFeeds = true
     @State private var showsPossible = false
+#if DEBUG
+    @State private var showsDemoSearch = false
+#endif
 
     private var fullscreen: Bool { activeURL != nil && verticalSizeClass == .compact }
     /// Scores and the game clock keep moving after the screen opens.
@@ -371,10 +374,14 @@ struct EventWatchView: View {
                 if !fullscreen {
                     ScrollViewReader { proxy in
                         List {
-                            matchup
-                            feedSections
+                            Group {
+                                matchup
+                                feedSections
+                            }
+                            .listRowBackground(GameDayTheme.background)
                         }
                         .listStyle(.plain)
+                        .scrollContentBackground(.hidden)
                         .listSectionSpacing(.compact)
 #if DEBUG
                         .task {
@@ -395,6 +402,10 @@ struct EventWatchView: View {
         .background(GameDayTheme.background)
         .navigationTitle(event.league)
         .navigationBarTitleDisplayMode(.inline)
+#if DEBUG
+        .navigationDestination(isPresented: $showsDemoSearch) { ChannelSearchView(query: searchQuery) }
+        .task { showsDemoSearch = DemoScreen.current == "search" }
+#endif
         .task(id: FeedInputs(matches: model.feedMatches[event.id], catalogFetchedAt: model.catalogFetchedAt)) {
             let feeds = await model.matchedFeeds(for: current)
             guard !Task.isCancelled else { return }
@@ -477,10 +488,18 @@ struct EventWatchView: View {
                 Text(points).font(.title2.weight(.bold).monospacedDigit())
             }
             Button { model.toggleFavorite(favorite) } label: {
-                Image(systemName: isFavorite ? "star.fill" : "star")
-                    .foregroundStyle(isFavorite ? GameDayTheme.lightPurple : GameDayTheme.muted)
-                    .frame(minWidth: 44, minHeight: 44, alignment: typeSize.isAccessibilitySize ? .leading : .center)
-                    .contentShape(Rectangle())
+                HStack(spacing: 8) {
+                    Image(systemName: isFavorite ? "star.fill" : "star")
+                    // On its own line a bare star is unclear, so say which team.
+                    if typeSize.isAccessibilitySize {
+                        Text("\(isFavorite ? "Unfavorite" : "Favorite") \(GamePresentation.shortName(team))")
+                            .font(.subheadline)
+                    }
+                }
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .foregroundStyle(isFavorite ? GameDayTheme.lightPurple : GameDayTheme.muted)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("\(isFavorite ? "Unfavorite" : "Favorite") \(GamePresentation.shortName(team))")
@@ -511,7 +530,7 @@ struct EventWatchView: View {
                     .listRowSeparator(.hidden)
                 }
             } header: {
-                header(activeURL == nil ? "Selected feed" : "Playing")
+                sectionTitle(activeURL == nil ? "Selected feed" : "Playing")
             }
         }
 
@@ -543,9 +562,14 @@ struct EventWatchView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pinnedSectionHeader()
                 .accessibilityValue(showsPossible ? "Expanded" : "Collapsed")
             }
         }
+    }
+
+    private var searchQuery: String {
+        GamePresentation.matchup(current).first.map(GamePresentation.shortName) ?? ""
     }
 
     private var noFeed: some View {
@@ -572,7 +596,7 @@ struct EventWatchView: View {
             .tint(GameDayTheme.purple)
             .disabled(model.catalogRefreshing)
             NavigationLink {
-                ChannelSearchView(query: GamePresentation.matchup(current).first.map(GamePresentation.shortName) ?? "")
+                ChannelSearchView(query: searchQuery)
             } label: {
                 Label("Search channels", systemImage: "magnifyingglass").frame(minHeight: 44)
             }
@@ -591,12 +615,16 @@ struct EventWatchView: View {
             .textCase(nil)
     }
 
+    private func sectionTitle(_ title: String) -> some View {
+        header(title).padding(.vertical, 6).pinnedSectionHeader()
+    }
+
     @ViewBuilder private func feedSection(_ title: String, _ feeds: [MatchedFeed]) -> some View {
         if !feeds.isEmpty {
             Section {
                 ForEach(feeds) { feedButton($0) }
             } header: {
-                header(title)
+                sectionTitle(title)
             }
         }
     }
