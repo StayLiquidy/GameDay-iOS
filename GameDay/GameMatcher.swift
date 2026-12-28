@@ -316,6 +316,7 @@ struct ChannelMatchIndex: Sendable {
         let isEnglish: Bool
         let qualityRank: Int
         let multiEventService: Bool
+        let isWomenLabel: Bool
     }
 
     private let channels: [IndexedChannel]
@@ -380,6 +381,13 @@ struct ChannelMatchIndex: Sendable {
             }
             let multiEvent = Self.isMultiEventService(tokens: carrierTokens, foldedText: plusText)
             let callLetters = Self.hasCallLetters(channel.name)
+            let isWomen = Self.isWomenLabel(
+                rawName: channel.name,
+                guideTitle: match.guideTitle,
+                tokens: labelTokens,
+                slot: label.slot,
+                date: label.date
+            )
             let indexedChannel = IndexedChannel(
                 match: match,
                 label: label,
@@ -398,7 +406,8 @@ struct ChannelMatchIndex: Sendable {
                 countryCode: country,
                 isEnglish: english,
                 qualityRank: Self.qualityRank(tokens: labelTokens),
-                multiEventService: multiEvent
+                multiEventService: multiEvent,
+                isWomenLabel: isWomen
             )
             indexed.append(indexedChannel)
 
@@ -414,6 +423,7 @@ struct ChannelMatchIndex: Sendable {
                         .filter { !$0.isEmpty }
                         .joined(separator: " ")
                     let tokens = MatchText.tokens(combined)
+                    if Self.isWomenGuide(raw: combined, tokens: tokens) { continue }
                     entries.append(GuideEntry(start: programme.start, stop: programme.stop, tokens: tokens))
                     for token in tokens where Self.isIndexable(token) {
                         if seenGuideTokens.insert(token).inserted {
@@ -436,11 +446,14 @@ struct ChannelMatchIndex: Sendable {
         among events: [SportsEvent],
         preferredCountries: Set<String>
     ) -> [MatchedFeed] {
+        let preferred = Set(preferredCountries.map { $0.uppercased() })
+        if event.sport == .ufc {
+            return ufcFeeds(for: event, preferredCountries: preferred)
+        }
         let patterns = event.teams.prefix(2).map(TeamPattern.init(team:))
         guard patterns.count >= 2 else {
             return fallbackFeeds(for: event, among: events, preferredCountries: preferredCountries)
         }
-        let preferred = Set(preferredCountries.map { $0.uppercased() })
 
         var candidates = Set<Int>()
         for pattern in patterns {
@@ -500,7 +513,7 @@ struct ChannelMatchIndex: Sendable {
         for index in candidates {
             let info = channels[index]
             let label = info.label
-            if label.hasEnded || label.isPlaceholder { continue }
+            if label.hasEnded || label.isPlaceholder || info.isWomenLabel { continue }
             if !Self.sportsCompatible(sports: info.labelSports, tokens: info.labelTokens, eventSport: event.sport) {
                 continue
             }
@@ -617,6 +630,174 @@ struct ChannelMatchIndex: Sendable {
         }
     }
 
+    private struct UFCCardInfo: Sendable {
+        let number: Int?
+        let headliners: [[String]]
+    }
+
+    private static func ufcCardInfo(from title: String) -> UFCCardInfo {
+        let tokens = MatchText.tokens(title)
+        var number: Int?
+        var index = 0
+        while index < tokens.count {
+            let token = tokens[index]
+            if token == "ufc" {
+                if index + 1 < tokens.count, isNumberToken(tokens[index + 1]), let value = Int(tokens[index + 1]) {
+                    number = value
+                    break
+                }
+            } else if token.hasPrefix("ufc") {
+                let rest = token.dropFirst(3)
+                if !rest.isEmpty, rest.allSatisfy({ $0.isNumber }), let value = Int(rest) {
+                    number = value
+                    break
+                }
+            }
+            index += 1
+        }
+
+        var headliners: [[String]] = []
+        if let colonIndex = title.firstIndex(of: ":") {
+            let remainder = String(title[title.index(after: colonIndex)...])
+            let parts = MatchText.tokens(remainder)
+            if let separator = parts.firstIndex(where: { $0 == "vs" || $0 == "v" || $0 == "at" || $0 == "@" }) {
+                let left = Array(parts[..<separator])
+                let right = Array(parts[(separator + 1)...])
+                if !left.isEmpty, !right.isEmpty {
+                    headliners = [left, right]
+                }
+            }
+        }
+        return UFCCardInfo(number: number, headliners: headliners)
+    }
+
+    private static func namesUFC(_ tokens: [String]) -> Bool {
+        for token in tokens {
+            if token == "ufc" { return true }
+            if token.hasPrefix("ufc") {
+                let rest = token.dropFirst(3)
+                if !rest.isEmpty, rest.allSatisfy({ $0.isNumber }) { return true }
+            }
+        }
+        return false
+    }
+
+    private static func namesCard(_ tokens: [String], number: Int?) -> Bool {
+        guard let number else { return false }
+        for index in tokens.indices {
+            let token = tokens[index]
+            if token == "ufc", index + 1 < tokens.count, isNumberToken(tokens[index + 1]), Int(tokens[index + 1]) == number {
+                return true
+            }
+            if token.hasPrefix("ufc") {
+                let rest = token.dropFirst(3)
+                if !rest.isEmpty, rest.allSatisfy({ $0.isNumber }), Int(rest) == number {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private static func namesBothHeadliners(_ tokens: [String], headliners: [[String]]) -> Bool {
+        guard headliners.count == 2 else { return false }
+        return headliners.allSatisfy { MatchText.containsPhrase($0, in: tokens) }
+    }
+
+    private func unionPostings(for token: String) -> Set<Int> {
+        var result = Set(postings[token] ?? [])
+        result.formUnion(guidePostings[token] ?? [])
+        return result
+    }
+
+    private func ufcFeeds(for event: SportsEvent, preferredCountries preferred: Set<String>) -> [MatchedFeed] {
+        let card = Self.ufcCardInfo(from: event.title)
+        guard card.number != nil || card.headliners.count == 2 else { return [] }
+
+        var ufcCandidates = unionPostings(for: "ufc")
+        var evidenceCandidates = Set<Int>()
+        if let number = card.number {
+            let combined = "ufc\(number)"
+            ufcCandidates.formUnion(unionPostings(for: combined))
+            evidenceCandidates.formUnion(unionPostings(for: String(number)))
+            evidenceCandidates.formUnion(unionPostings(for: combined))
+        }
+        if card.headliners.count == 2 {
+            var both: Set<Int>?
+            for name in card.headliners {
+                for token in name where Self.isIndexable(token) {
+                    let set = unionPostings(for: token)
+                    if let current = both {
+                        both = current.intersection(set)
+                    } else {
+                        both = set
+                    }
+                }
+            }
+            if let both { evidenceCandidates.formUnion(both) }
+        }
+        let candidates = ufcCandidates.intersection(evidenceCandidates)
+        guard !candidates.isEmpty else { return [] }
+
+        let windowStart = event.start.addingTimeInterval(-30 * 60)
+        let windowEnd = event.start.addingTimeInterval(3 * 3600)
+        var matches: [(feed: MatchedFeed, info: IndexedChannel)] = []
+        for index in candidates {
+            let info = channels[index]
+            let label = info.label
+            if label.hasEnded || label.isPlaceholder || info.isWomenLabel { continue }
+            if !Self.sportsCompatible(sports: info.labelSports, tokens: info.labelTokens, eventSport: event.sport) {
+                continue
+            }
+            if info.labelSports.isEmpty,
+               !Self.sportsCompatible(sports: info.categorySports, tokens: info.categoryTokens, eventSport: event.sport) {
+                continue
+            }
+
+            var guideConfirmed = false
+            for entry in guideEntries[index] where entry.stop >= windowStart && entry.start <= windowEnd {
+                let matchesCardNumber = Self.namesCard(entry.tokens, number: card.number)
+                let matchesHeadliners = Self.namesBothHeadliners(entry.tokens, headliners: card.headliners)
+                if Self.namesUFC(entry.tokens), matchesCardNumber || matchesHeadliners {
+                    guideConfirmed = true
+                    break
+                }
+            }
+            if guideConfirmed {
+                matches.append((
+                    MatchedFeed(
+                        channel: info.match.channel,
+                        confidence: 98,
+                        reason: "TV guide matches this event",
+                        tier: .confirmed
+                    ),
+                    info
+                ))
+                continue
+            }
+
+            let labelMatchesCardNumber = Self.namesCard(info.labelTokens, number: card.number)
+            let labelMatchesHeadliners = Self.namesBothHeadliners(info.labelTokens, headliners: card.headliners)
+            let labelIsEvidence = Self.namesUFC(info.labelTokens) && (labelMatchesCardNumber || labelMatchesHeadliners)
+            if labelIsEvidence, label.fits(eventStart: event.start, labelUpdatedAt: info.match.channel.labelUpdatedAt) {
+                matches.append((
+                    MatchedFeed(
+                        channel: info.match.channel,
+                        confidence: 90,
+                        reason: "UFC card appears in the provider listing",
+                        tier: .confirmed
+                    ),
+                    info
+                ))
+            }
+        }
+        return sorted(
+            matches,
+            preferredCountries: preferred,
+            listedNetworkSpecs: Self.listedNetworkSpecs(for: event.broadcasts)
+        )
+    }
+
     private func guideHits(
         for info: IndexedChannel,
         index: Int,
@@ -679,7 +860,7 @@ struct ChannelMatchIndex: Sendable {
         for index in candidates {
             let info = channels[index]
             let label = info.label
-            if label.hasEnded || label.isPlaceholder { continue }
+            if label.hasEnded || label.isPlaceholder || info.isWomenLabel { continue }
             if !Self.sportsCompatible(sports: info.labelSports, tokens: info.labelTokens, eventSport: event.sport) {
                 continue
             }
@@ -866,17 +1047,67 @@ struct ChannelMatchIndex: Sendable {
 
     private static let ambiguousFootballSports: Set<Sport> = [.nfl, .ncaaf, .soccer]
 
+    private static let ambiguousBasketballSports: Set<Sport> = [.nba, .ncaab]
+
+    private static let explicitBasketballTokens: Set<String> = ["nba"]
+
     private static func sportsCompatible(sports: Set<Sport>, tokens: [String], eventSport: Sport) -> Bool {
         if sports.isEmpty { return true }
         if sports.contains(eventSport) { return true }
-        guard sports == [.soccer],
-              ambiguousFootballSports.contains(eventSport),
-              tokens.contains("football") else {
-            return false
+        if sports == [.soccer],
+           ambiguousFootballSports.contains(eventSport),
+           tokens.contains("football") {
+            if tokens.contains(where: { explicitSoccerTokens.contains($0) }) { return false }
+            if explicitSoccerPhrases.contains(where: { MatchText.containsPhrase($0, in: tokens) }) { return false }
+            return true
         }
-        if tokens.contains(where: { explicitSoccerTokens.contains($0) }) { return false }
-        if explicitSoccerPhrases.contains(where: { MatchText.containsPhrase($0, in: tokens) }) { return false }
-        return true
+        if sports == [.nba],
+           ambiguousBasketballSports.contains(eventSport),
+           tokens.contains("basketball") {
+            if tokens.contains(where: { explicitBasketballTokens.contains($0) }) { return false }
+            return true
+        }
+        return false
+    }
+
+    private static let womenTokenMarkers: Set<String> = ["ncaaw", "wnba", "wbb", "women", "womens"]
+
+    private static let parenWRegex = CompiledRegexBox(#"\(\s*[Ww]\s*\)"#)
+
+    private static func isWomenLabel(
+        rawName: String,
+        guideTitle: String?,
+        tokens: [String],
+        slot: ChannelSlot?,
+        date: LabelDate?
+    ) -> Bool {
+        let hasEventContext = slot != nil
+            || date != nil
+            || tokens.contains(where: { versusSeparators.contains($0) })
+        let raw = guideTitle.map { "\(rawName) \($0)" } ?? rawName
+        return isWomenMarker(tokens: tokens, raw: raw, slot: slot, eventContext: hasEventContext)
+    }
+
+    private static func isWomenGuide(raw: String, tokens: [String]) -> Bool {
+        let hasEventContext = tokens.contains(where: { versusSeparators.contains($0) })
+        return isWomenMarker(tokens: tokens, raw: raw, slot: nil, eventContext: hasEventContext)
+    }
+
+    private static func isWomenMarker(
+        tokens: [String],
+        raw: String,
+        slot: ChannelSlot?,
+        eventContext: Bool
+    ) -> Bool {
+        if tokens.contains(where: { womenTokenMarkers.contains($0) }) { return true }
+        if let slot {
+            let series = MatchText.folded(slot.series).trimmingCharacters(in: .whitespacesAndNewlines)
+            if series.hasSuffix(" w") { return true }
+        }
+        if eventContext, raw.contains("("), raw.contains("W") || raw.contains("w"), parenWRegex.matches(raw) {
+            return true
+        }
+        return false
     }
 
     private static let callSignRegex = CompiledRegexBox(#"\b[WK][A-Z]{2,3}\b"#)
