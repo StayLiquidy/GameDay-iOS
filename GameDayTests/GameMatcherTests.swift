@@ -1609,4 +1609,247 @@ final class GameMatcherTests: XCTestCase {
         XCTAssertLessThan(elapsed, 5.0)
         XCTAssertGreaterThanOrEqual(total, 100)
     }
+
+    // MARK: - College location aliases
+
+    private struct FixtureTeam {
+        let name: String
+        let shortName: String
+        let abbreviation: String
+        let location: String
+    }
+
+    private func scheduleEvent(
+        sport: Sport,
+        id: String,
+        start: Date,
+        away: FixtureTeam,
+        home: FixtureTeam
+    ) -> SportsEvent {
+        let formatter = ISO8601DateFormatter()
+        let date = formatter.string(from: start)
+        let raw: [String: Any] = [
+            "events": [[
+                "id": id,
+                "name": "\(away.name) at \(home.name)",
+                "date": date,
+                "competitions": [[
+                    "id": id,
+                    "date": date,
+                    "status": ["type": ["state": "pre", "shortDetail": "Scheduled"]],
+                    "competitors": [
+                        [
+                            "homeAway": "away",
+                            "team": [
+                                "displayName": away.name,
+                                "shortDisplayName": away.shortName,
+                                "abbreviation": away.abbreviation,
+                                "location": away.location
+                            ]
+                        ],
+                        [
+                            "homeAway": "home",
+                            "team": [
+                                "displayName": home.name,
+                                "shortDisplayName": home.shortName,
+                                "abbreviation": home.abbreviation,
+                                "location": home.location
+                            ]
+                        ]
+                    ]
+                ] as [String: Any]]
+            ] as [String: Any]]
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: raw)
+        let league = SportsScheduleClient.leagues.first { $0.sport == sport }
+            ?? SportsScheduleClient.League(name: sport.rawValue, sport: sport, path: "test/\(sport.rawValue)")
+        return SportsScheduleClient.parseEvents(data: data, league: league)[0]
+    }
+
+    func testCollegeLocationAliasesConfirmRealLabels() {
+        let scenarios: [(label: String, away: FixtureTeam, home: FixtureTeam, start: Date)] = [
+            (
+                "NCAAM: Campbell vs Mississippi State @ Dec 28 7:30 PM :SEC+  10",
+                FixtureTeam(name: "Campbell Fighting Camels", shortName: "Campbell", abbreviation: "CAMP", location: "Campbell"),
+                FixtureTeam(name: "Mississippi State Bulldogs", shortName: "Mississippi St", abbreviation: "MSST", location: "Mississippi State"),
+                utc(2026, 12, 28, 19, 30)
+            ),
+            (
+                "Basketball: Basketball: Charleston Southern vs Old Dominion @ Dec 28 5:00 PM :Disney+ USA  36",
+                FixtureTeam(name: "Charleston Southern Buccaneers", shortName: "Charleston So", abbreviation: "CHSO", location: "Charleston Southern"),
+                FixtureTeam(name: "Old Dominion Monarchs", shortName: "Old Dominion", abbreviation: "ODU", location: "Old Dominion"),
+                utc(2026, 12, 28, 17, 0)
+            ),
+            (
+                "NCAAM: Jackson State vs #19 Ole Miss @ Dec 28 7:00 PM :SEC+  06",
+                FixtureTeam(name: "Jackson State Tigers", shortName: "Jackson St", abbreviation: "JKST", location: "Jackson State"),
+                FixtureTeam(name: "Ole Miss Rebels", shortName: "Ole Miss", abbreviation: "MISS", location: "Ole Miss"),
+                utc(2026, 12, 28, 19, 0)
+            ),
+            (
+                "NCAAM: Evergreen State vs Portland @ Dec 28 5:00 PM :ESPN+  29",
+                FixtureTeam(name: "Evergreen State Geoducks", shortName: "Evergreen St", abbreviation: "EVST", location: "Evergreen State"),
+                FixtureTeam(name: "Portland Pilots", shortName: "Portland", abbreviation: "PORT", location: "Portland"),
+                utc(2026, 12, 28, 17, 0)
+            ),
+            (
+                "NCAAM: Morris College vs Winthrop @ Dec 28 3:00 PM :ESPN+  24",
+                FixtureTeam(name: "Morris Hornets", shortName: "Morris", abbreviation: "MORR", location: "Morris"),
+                FixtureTeam(name: "Winthrop Eagles", shortName: "Winthrop", abbreviation: "WIN", location: "Winthrop"),
+                utc(2026, 12, 28, 15, 0)
+            )
+        ]
+
+        for (offset, scenario) in scenarios.enumerated() {
+            let game = scheduleEvent(
+                sport: .ncaab,
+                id: "college-\(offset)",
+                start: scenario.start,
+                away: scenario.away,
+                home: scenario.home
+            )
+            let channel = matchChannel(
+                id: 95_000 + offset,
+                name: scenario.label,
+                category: "|US| Sports",
+                added: scenario.start.addingTimeInterval(-3600)
+            )
+            let index = ChannelMatchIndex(channels: [channel], programmes: [:], now: scenario.start)
+            let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+            XCTAssertEqual(
+                feeds.first { $0.channel.id == channel.channel.id }?.tier,
+                .confirmed,
+                scenario.label
+            )
+        }
+    }
+
+    func testCollegeLocationIsIgnoredForProSports() {
+        let sports: [Sport] = [.nfl, .nba, .nhl, .mlb, .soccer]
+        let start = utc(2026, 12, 28, 15, 0)
+        let away = FixtureTeam(name: "New York Giants", shortName: "Giants", abbreviation: "NYG", location: "New York")
+        let home = FixtureTeam(name: "Dallas Cowboys", shortName: "Cowboys", abbreviation: "DAL", location: "Dallas")
+        for (offset, sport) in sports.enumerated() {
+            let game = scheduleEvent(sport: sport, id: "pro-\(offset)", start: start, away: away, home: home)
+            let channel = matchChannel(
+                id: 95_100 + offset,
+                name: "New York vs Dallas @ Dec 28 3:00 PM",
+                category: "|US| \(sport.rawValue)",
+                added: start.addingTimeInterval(-3600)
+            )
+            let index = ChannelMatchIndex(channels: [channel], programmes: [:], now: start)
+            let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+            XCTAssertFalse(
+                feeds.contains { $0.tier == .confirmed },
+                "\(sport.rawValue) must not use location: \(feeds.map(\.reason))"
+            )
+        }
+    }
+
+    func testCollegeSchoolSuffixAndUniversityOfMarkers() {
+        let start = utc(2026, 12, 28, 15, 0)
+        let game = scheduleEvent(
+            sport: .ncaaf,
+            id: "michigan-navy",
+            start: start,
+            away: FixtureTeam(name: "Michigan Wolverines", shortName: "Michigan", abbreviation: "MICH", location: "Michigan"),
+            home: FixtureTeam(name: "Navy Midshipmen", shortName: "Navy", abbreviation: "NAVY", location: "Navy")
+        )
+        let labels = [
+            "NCAAF: Michigan University vs Navy @ Dec 28 3:00 PM",
+            "NCAAF: University of Michigan vs Navy @ Dec 28 3:00 PM",
+            "NCAAF: Michigan College vs Navy @ Dec 28 3:00 PM"
+        ]
+        for (offset, label) in labels.enumerated() {
+            let channel = matchChannel(
+                id: 95_200 + offset,
+                name: label,
+                category: "|US| Sports",
+                added: start.addingTimeInterval(-3600)
+            )
+            let index = ChannelMatchIndex(channels: [channel], programmes: [:], now: start)
+            let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+            XCTAssertEqual(feeds.first { $0.channel.id == channel.channel.id }?.tier, .confirmed, label)
+        }
+    }
+
+    func testBostonCollegeAndUniversityDoNotCrossMatch() {
+        let start = utc(2026, 12, 28, 19, 0)
+        let harvard = FixtureTeam(name: "Harvard Crimson", shortName: "Harvard", abbreviation: "HARV", location: "Harvard")
+        let buGame = scheduleEvent(
+            sport: .ncaab,
+            id: "bu-harvard",
+            start: start,
+            away: FixtureTeam(name: "Boston University Terriers", shortName: "Boston University", abbreviation: "BU", location: "Boston"),
+            home: harvard
+        )
+        let bcGame = scheduleEvent(
+            sport: .ncaab,
+            id: "bc-harvard",
+            start: start,
+            away: FixtureTeam(name: "Boston College Eagles", shortName: "Boston College", abbreviation: "BC", location: "Boston"),
+            home: harvard
+        )
+
+        func confirmed(label: String, game: SportsEvent, id: Int) -> Bool {
+            let channel = matchChannel(
+                id: id,
+                name: label,
+                category: "|US| Sports",
+                added: start.addingTimeInterval(-3600)
+            )
+            let index = ChannelMatchIndex(channels: [channel], programmes: [:], now: start)
+            return index.feeds(for: game, among: [game], preferredCountries: ["US"])
+                .contains { $0.channel.id == channel.channel.id && $0.tier == .confirmed }
+        }
+
+        XCTAssertFalse(confirmed(label: "NCAAM: Boston College vs Harvard @ Dec 28 7:00 PM", game: buGame, id: 95_300))
+        XCTAssertTrue(confirmed(label: "NCAAM: Boston University vs Harvard @ Dec 28 7:00 PM", game: buGame, id: 95_301))
+        XCTAssertFalse(confirmed(label: "NCAAM: Boston University vs Harvard @ Dec 28 7:00 PM", game: bcGame, id: 95_302))
+        XCTAssertTrue(confirmed(label: "NCAAM: Boston College vs Harvard @ Dec 28 7:00 PM", game: bcGame, id: 95_303))
+    }
+
+    func testCollegeLocationRespectsLeadingQualifiersAndFollowers() {
+        let start = utc(2026, 12, 28, 19, 0)
+        let duke = FixtureTeam(name: "Duke Blue Devils", shortName: "Duke", abbreviation: "DUKE", location: "Durham")
+        let cases: [(label: String, team: FixtureTeam)] = [
+            (
+                "NCAAM: Western Michigan vs Duke @ Dec 28 7:00 PM",
+                FixtureTeam(name: "Michigan Wolverines", shortName: "Michigan", abbreviation: "MICH", location: "Michigan")
+            ),
+            (
+                "NCAAM: Mississippi Valley State vs Duke @ Dec 28 7:00 PM",
+                FixtureTeam(name: "Mississippi State Bulldogs", shortName: "Mississippi St", abbreviation: "MSST", location: "Mississippi State")
+            ),
+            (
+                "NCAAM: Portland State vs Duke @ Dec 28 7:00 PM",
+                FixtureTeam(name: "Portland Pilots", shortName: "Portland", abbreviation: "PORT", location: "Portland")
+            ),
+            (
+                "NCAAM: Mississippi State vs Duke @ Dec 28 7:00 PM",
+                FixtureTeam(name: "Ole Miss Rebels", shortName: "Ole Miss", abbreviation: "MISS", location: "Ole Miss")
+            )
+        ]
+        for (offset, item) in cases.enumerated() {
+            let game = scheduleEvent(
+                sport: .ncaab,
+                id: "negative-\(offset)",
+                start: start,
+                away: item.team,
+                home: duke
+            )
+            let channel = matchChannel(
+                id: 95_400 + offset,
+                name: item.label,
+                category: "|US| Sports",
+                added: start.addingTimeInterval(-3600)
+            )
+            let index = ChannelMatchIndex(channels: [channel], programmes: [:], now: start)
+            let feeds = index.feeds(for: game, among: [game], preferredCountries: ["US"])
+            XCTAssertFalse(
+                feeds.contains { $0.channel.id == channel.channel.id && $0.tier == .confirmed },
+                item.label
+            )
+        }
+    }
 }

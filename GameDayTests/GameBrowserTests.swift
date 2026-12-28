@@ -631,4 +631,14 @@ final class GameBrowserTests: XCTestCase {
         XCTAssertNil(legacyDefaults.defaults.object(forKey: "scheduleEvents"))
         XCTAssertNil(legacyDefaults.defaults.object(forKey: "lastScheduleRefresh"))
     }
+
+    // MARK: - College team locations
+
+    func testOldCachedScheduleTeamWithoutLocationDecodes() throws {
+        let json = #"{"name":"Mississippi State Bulldogs","shortName":"Mississippi St","abbreviation":"MSST"}"#
+        let team = try JSONDecoder().decode(SportsTeam.self, from: Data(json.utf8))
+        XCTAssertEqual(team.name, "Mississippi State Bulldogs")
+        XCTAssertEqual(team.shortName, "Mississippi St")
+        XCTAssertEqual(team.abbreviation, "MSST")
+    }
 }
