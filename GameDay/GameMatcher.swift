@@ -602,7 +602,11 @@ struct ChannelMatchIndex: Sendable {
                 ))
             }
         }
-        let sortedFeeds = sorted(matches, preferredCountries: preferred)
+        let sortedFeeds = sorted(
+            matches,
+            preferredCountries: preferred,
+            listedNetworkSpecs: Self.listedNetworkSpecs(for: event.broadcasts)
+        )
         guard !networkLocalAffiliateIDs.isEmpty else { return sortedFeeds }
         var keptLocal = 0
         return sortedFeeds.filter { feed in
@@ -724,14 +728,27 @@ struct ChannelMatchIndex: Sendable {
                 ))
             }
         }
-        return sorted(matches, preferredCountries: preferred)
+        return sorted(
+            matches,
+            preferredCountries: preferred,
+            listedNetworkSpecs: Self.listedNetworkSpecs(for: event.broadcasts)
+        )
     }
 
     private func sorted(
         _ matches: [(feed: MatchedFeed, info: IndexedChannel)],
-        preferredCountries: Set<String>
+        preferredCountries: Set<String>,
+        listedNetworkSpecs: [NetworkSpec]
     ) -> [MatchedFeed] {
-        matches.sorted { left, right in
+        var listedNetworkChannelIDs = Set<Int>()
+        if !listedNetworkSpecs.isEmpty {
+            for entry in matches where listedNetworkSpecs.contains(where: {
+                Self.containsNetwork(spec: $0, in: entry.info.nameTokens)
+            }) {
+                listedNetworkChannelIDs.insert(entry.feed.channel.id)
+            }
+        }
+        return matches.sorted { left, right in
             if left.feed.tier != right.feed.tier { return left.feed.tier > right.feed.tier }
             let leftCountry = left.info.countryCode?.uppercased()
             let rightCountry = right.info.countryCode?.uppercased()
@@ -742,6 +759,9 @@ struct ChannelMatchIndex: Sendable {
             let rightUS = rightCountry == "US"
             if leftUS != rightUS { return leftUS && !rightUS }
             if left.info.isEnglish != right.info.isEnglish { return left.info.isEnglish && !right.info.isEnglish }
+            let leftListed = listedNetworkChannelIDs.contains(left.feed.channel.id)
+            let rightListed = listedNetworkChannelIDs.contains(right.feed.channel.id)
+            if leftListed != rightListed { return leftListed && !rightListed }
             if left.info.isLocalAffiliate != right.info.isLocalAffiliate { return !left.info.isLocalAffiliate }
             if left.info.qualityRank != right.info.qualityRank { return left.info.qualityRank < right.info.qualityRank }
             let leftName = MatchText.sortName(left.feed.channel.name)
@@ -863,9 +883,46 @@ struct ChannelMatchIndex: Sendable {
 
     private static let majorStationNumberNetworks: Set<String> = ["abc", "cbs", "nbc", "fox", "cw"]
 
+    private static let nonCityBracketMarkers: Set<String> = [
+        "sling", "fubo", "peacock", "prime", "prime video", "dazn", "hulu", "youtube",
+        "youtube tv", "directv", "dish", "xfinity", "spectrum", "optimum", "verizon",
+        "event only", "event", "ppv", "live", "hd", "fhd", "uhd", "4k", "sd", "raw",
+        "backup", "feed", "home", "away", "alt", "only", "multi", "multiscreen",
+        "stable", "vip", "test", "promo", "sample", "streaming", "stream", "online",
+        "web", "app", "mobile", "sports", "espn", "abc", "cbs", "nbc", "fox",
+        "game pass", "league pass"
+    ]
+
+    private static func bracketContents(in text: String) -> [String] {
+        var results: [String] = []
+        var current = ""
+        var inside = false
+        for character in text {
+            if character == "[" {
+                inside = true
+                current.removeAll(keepingCapacity: true)
+            } else if character == "]" {
+                if inside {
+                    results.append(current.trimmingCharacters(in: .whitespacesAndNewlines))
+                    inside = false
+                }
+            } else if inside {
+                current.append(character)
+            }
+        }
+        return results
+    }
+
     private static func isLocalAffiliate(channelName: String, nameTokens: [String], callLetters: Bool) -> Bool {
         if callLetters { return true }
-        if channelName.contains("["), channelName.contains("]") { return true }
+        if channelName.contains("["), channelName.contains("]") {
+            for bracket in bracketContents(in: channelName) {
+                let folded = MatchText.folded(bracket).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !folded.isEmpty, !nonCityBracketMarkers.contains(folded) {
+                    return true
+                }
+            }
+        }
         if channelName.contains("W") || channelName.contains("K"), callSignRegex.matches(channelName) {
             return true
         }
@@ -882,7 +939,8 @@ struct ChannelMatchIndex: Sendable {
     }
 
     private static let siblingNetworkFollowers: Set<String> = [
-        "news", "deportes", "sports", "sport", "radio", "business", "weather", "classic", "ocho"
+        "news", "deportes", "sports", "sport", "radio", "business", "weather", "classic", "ocho",
+        "u", "college", "acc", "sec"
     ]
 
     private static func networkSpec(for broadcast: String) -> NetworkSpec? {
@@ -940,6 +998,13 @@ struct ChannelMatchIndex: Sendable {
                 patterns: [["espn2"], ["espn", "2"]],
                 allowsStationNumber: false
             )
+        case "espnu", "espn u":
+            return NetworkSpec(
+                broadcast: trimmed,
+                canonical: "espnu",
+                patterns: [["espnu"], ["espn", "u"]],
+                allowsStationNumber: false
+            )
         default:
             let canonical = key
             return NetworkSpec(
@@ -949,6 +1014,21 @@ struct ChannelMatchIndex: Sendable {
                 allowsStationNumber: majorStationNumberNetworks.contains(canonical)
             )
         }
+    }
+
+    private static func listedNetworkSpecs(for broadcasts: [String]) -> [NetworkSpec] {
+        var specs: [NetworkSpec] = []
+        var seen = Set<String>()
+        for broadcast in broadcasts {
+            let trimmed = broadcast.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !isMultiEventService(text: trimmed) else { continue }
+            let key = MatchText.networkKey(trimmed)
+            guard seen.insert(key).inserted else { continue }
+            if let spec = networkSpec(for: trimmed) {
+                specs.append(spec)
+            }
+        }
+        return specs
     }
 
     private static func containsNetwork(spec: NetworkSpec, in tokens: [String]) -> Bool {
@@ -972,6 +1052,9 @@ struct ChannelMatchIndex: Sendable {
         in tokens: [String],
         spec: NetworkSpec
     ) -> Bool {
+        if spec.canonical == "espn", start > 0, siblingNetworkFollowers.contains(tokens[start - 1]) {
+            return false
+        }
         let followerIndex = start + pattern.count
         guard followerIndex < tokens.count else { return true }
         let follower = tokens[followerIndex]

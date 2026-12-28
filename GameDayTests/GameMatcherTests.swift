@@ -1061,14 +1061,16 @@ final class GameMatcherTests: XCTestCase {
     }
 
     func testEspnSiblingsDoNotCountAsESPN() {
-        let giants = team("New York Giants", "Giants", "NYG")
-        let lions = team("Detroit Lions", "Lions", "DET")
+        let army = team("Army Black Knights", "Army", "ARMY")
+        let virginiaTech = team("Virginia Tech Hokies", "Virginia Tech", "VT")
         let added = SundaySlateFixture.now
         let game = event(
             id: "espn-siblings",
-            title: "New York Giants at Detroit Lions",
+            title: "Army vs Virginia Tech",
+            sport: .ncaaf,
+            league: "College Football",
             start: added,
-            teams: [giants, lions],
+            teams: [army, virginiaTech],
             broadcasts: ["ESPN"]
         )
         let badNames = [
@@ -1104,16 +1106,18 @@ final class GameMatcherTests: XCTestCase {
     }
 
     func testNetworkGamesFindOwnNetworkChannels() {
-        let giants = team("New York Giants", "Giants", "NYG")
-        let lions = team("Detroit Lions", "Lions", "DET")
+        let army = team("Army Black Knights", "Army", "ARMY")
+        let virginiaTech = team("Virginia Tech Hokies", "Virginia Tech", "VT")
         let added = SundaySlateFixture.now
 
         func likelyNames(for broadcast: String, channelNames: [String]) -> Set<String> {
             let game = event(
                 id: "own-\(broadcast)",
-                title: "New York Giants at Detroit Lions",
+                title: "Army vs Virginia Tech",
+                sport: .ncaaf,
+                league: "College Football",
                 start: added,
-                teams: [giants, lions],
+                teams: [army, virginiaTech],
                 broadcasts: [broadcast]
             )
             let channels = channelNames.enumerated().map { offset, name in
