@@ -25,7 +25,7 @@ struct MainTabView: View {
             switch DemoScreen.current {
             case "game", "game-bottom": openDemoGame("demo-backups")
             case "game-likely": openDemoGame("demo-likely")
-            case "game-nofeed": openDemoGame("demo-nofeed")
+            case "game-nofeed", "game-nofeed-bottom": openDemoGame("demo-nofeed")
             case "search": openDemoGame("demo-backups")
             case "connections", "tvguide": tab = 2
             default: break
@@ -127,6 +127,7 @@ struct FindGamesView: View {
                             }
                         }
                     }
+                    .listRowBackground(GameDayTheme.background)
                 }
             }
             .listStyle(.plain)

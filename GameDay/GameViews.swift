@@ -222,6 +222,7 @@ struct ChannelSearchView: View {
             } else {
                 ForEach(results) { channel in
                     NavigationLink(value: channel) { ChannelRow(channel: channel) }
+                        .listRowBackground(GameDayTheme.background)
                 }
                 if results.count == 300 {
                     Text("Showing the first 300 matches. Search to narrow the list.")
@@ -230,6 +231,8 @@ struct ChannelSearchView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(GameDayTheme.background)
         .navigationTitle("Channels")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Teams or networks")

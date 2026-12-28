@@ -385,6 +385,10 @@ struct EventWatchView: View {
                         .listSectionSpacing(.compact)
 #if DEBUG
                         .task {
+                            if DemoScreen.current == "game-nofeed-bottom" {
+                                try? await Task.sleep(for: .seconds(2))
+                                proxy.scrollTo("no-feed", anchor: .bottom)
+                            }
                             guard DemoScreen.current == "game-bottom" else { return }
                             try? await Task.sleep(for: .seconds(1))
                             showsPossible = true
@@ -537,7 +541,7 @@ struct EventWatchView: View {
         if loadingFeeds {
             HStack(spacing: 8) { ProgressView(); Text("Matching provider feeds…").foregroundStyle(.secondary) }
         } else if !selection.feeds.contains(where: { $0.tier != .possible }) {
-            noFeed
+            noFeed.id("no-feed")
         }
 
         feedSection("Backups", selection.backups)
