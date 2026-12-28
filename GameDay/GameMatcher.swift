@@ -483,8 +483,12 @@ struct ChannelMatchIndex: Sendable {
             guard !Self.isMultiEventService(text: trimmed) else { continue }
             if Self.isNetworkExclusive(trimmed, for: event, among: events) {
                 exclusiveNetworks.append(trimmed)
-                for token in MatchText.tokens(trimmed) {
-                    if let list = postings[token] { candidates.formUnion(list) }
+                if let spec = Self.networkSpec(for: trimmed) {
+                    for pattern in spec.patterns {
+                        for token in pattern {
+                            if let list = postings[token] { candidates.formUnion(list) }
+                        }
+                    }
                 }
             }
         }
