@@ -90,6 +90,10 @@ private struct KSPlayerSurface: UIViewRepresentable {
     static func dismantleUIView(_ playerView: IOSVideoPlayerView, coordinator: Coordinator) {
         playerView.pause()
         playerView.delegate = nil
+        // Dropping the layer leaves a stream that is still opening connected until
+        // the open finishes. The iPad starts the next game soon after, so it shuts
+        // the player down now, which aborts the open.
+        if DeviceKind.isPad { playerView.playerLayer?.stop() }
         playerView.playerLayer = nil
         coordinator.playerView = nil
         coordinator.currentURL = nil
