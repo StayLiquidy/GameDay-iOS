@@ -32,6 +32,8 @@ struct PaneLayout: Equatable {
     let watchWidth: CGFloat
     let isSideBySide: Bool
 
+    func hidesWatchBar(hasPushedScreen: Bool) -> Bool { false }
+
     static func make(size: CGSize, hasSelection: Bool, isFullscreen: Bool) -> PaneLayout {
         let width = max(0, size.width)
         let height = max(0, size.height)
@@ -64,11 +66,15 @@ struct GameHandoff {
 
     /// A handoff that is still waiting counts as playing: the first tap already
     /// stopped the stream, and the owner has not asked to stop watching.
-    mutating func switched(to eventID: String, wasPlaying: Bool) {
+    mutating func switched(to eventID: String, wasPlaying: Bool, at now: ContinuousClock.Instant = .now) {
         waitingEventID = wasPlaying || waitingEventID != nil ? eventID : nil
     }
 
-    mutating func feedToStart(eventID: String, selected: MatchedFeed?) -> MatchedFeed? {
+    func startTime(eventID: String) -> ContinuousClock.Instant? { nil }
+
+    mutating func feedToStart(
+        eventID: String, selected: MatchedFeed?, at now: ContinuousClock.Instant = .now
+    ) -> MatchedFeed? {
         guard waitingEventID == eventID else { return nil }
         // The new game's first result ends the handoff either way, so a feed
         // that turns up minutes later never starts by itself.

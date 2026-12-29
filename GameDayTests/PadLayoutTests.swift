@@ -118,6 +118,15 @@ final class PadLayoutTests: XCTestCase {
         }
     }
 
+    func testWatchPaneBarHidesOnlySideBySideWithNothingPushed() {
+        let wide = PaneLayout.make(size: CGSize(width: 1080, height: 810), hasSelection: true, isFullscreen: false)
+        XCTAssertTrue(wide.hidesWatchBar(hasPushedScreen: false))
+        XCTAssertFalse(wide.hidesWatchBar(hasPushedScreen: true))
+        // One pane at a time needs the bar for "Back to games".
+        let narrow = PaneLayout.make(size: CGSize(width: 810, height: 1080), hasSelection: true, isFullscreen: false)
+        XCTAssertFalse(narrow.hidesWatchBar(hasPushedScreen: false))
+    }
+
     // MARK: VideoSizing
 
     func testVideoSizingOnIPhoneIsSixteenNineOfWidth() {
@@ -187,73 +196,114 @@ final class PadLayoutTests: XCTestCase {
 
     // MARK: GameHandoff
 
+    private let t0 = ContinuousClock.now
+    /// Well after the wait that follows a switch.
+    private var settled: ContinuousClock.Instant { t0 + .seconds(5) }
+
     func testGameHandoffStartsConfirmedFeedOnceAfterSwitchWhilePlaying() {
         var handoff = GameHandoff()
         let confirmed = feed(1, .confirmed)
-        handoff.switched(to: "g1", wasPlaying: true)
-        XCTAssertEqual(handoff.feedToStart(eventID: "g1", selected: confirmed), confirmed)
-        XCTAssertNil(handoff.feedToStart(eventID: "g1", selected: confirmed))
+        handoff.switched(to: "g1", wasPlaying: true, at: t0)
+        XCTAssertEqual(handoff.feedToStart(eventID: "g1", selected: confirmed, at: settled), confirmed)
+        XCTAssertNil(handoff.feedToStart(eventID: "g1", selected: confirmed, at: settled))
     }
 
     func testGameHandoffStartsNothingWhenNotPlayingOrBeforeSwitch() {
         var notPlaying = GameHandoff()
-        notPlaying.switched(to: "g1", wasPlaying: false)
-        XCTAssertNil(notPlaying.feedToStart(eventID: "g1", selected: feed(1, .confirmed)))
+        notPlaying.switched(to: "g1", wasPlaying: false, at: t0)
+        XCTAssertNil(notPlaying.feedToStart(eventID: "g1", selected: feed(1, .confirmed), at: settled))
 
         var fresh = GameHandoff()
-        XCTAssertNil(fresh.feedToStart(eventID: "g1", selected: feed(1, .confirmed)))
+        XCTAssertNil(fresh.feedToStart(eventID: "g1", selected: feed(1, .confirmed), at: settled))
     }
 
     func testGameHandoffEndsWithFirstResultThatHasNoConfirmedFeed() {
         let candidates: [MatchedFeed?] = [feed(2, .likely), feed(3, .possible), nil]
         for candidate in candidates {
             var handoff = GameHandoff()
-            handoff.switched(to: "g1", wasPlaying: true)
-            XCTAssertNil(handoff.feedToStart(eventID: "g1", selected: candidate))
+            handoff.switched(to: "g1", wasPlaying: true, at: t0)
+            XCTAssertNil(handoff.feedToStart(eventID: "g1", selected: candidate, at: settled))
             // A confirmed feed that appears minutes later must not start by itself.
-            XCTAssertNil(handoff.feedToStart(eventID: "g1", selected: feed(1, .confirmed)))
+            XCTAssertNil(handoff.feedToStart(eventID: "g1", selected: feed(1, .confirmed), at: settled))
         }
     }
 
     func testGameHandoffIgnoresDifferentEventIDWithoutConsumingWait() {
         var handoff = GameHandoff()
         let confirmed = feed(1, .confirmed)
-        handoff.switched(to: "g1", wasPlaying: true)
-        XCTAssertNil(handoff.feedToStart(eventID: "g2", selected: confirmed))
-        XCTAssertEqual(handoff.feedToStart(eventID: "g1", selected: confirmed), confirmed)
+        handoff.switched(to: "g1", wasPlaying: true, at: t0)
+        XCTAssertNil(handoff.feedToStart(eventID: "g2", selected: confirmed, at: settled))
+        XCTAssertEqual(handoff.feedToStart(eventID: "g1", selected: confirmed, at: settled), confirmed)
     }
 
     func testGameHandoffCancelStopsWaiting() {
         var handoff = GameHandoff()
-        handoff.switched(to: "g1", wasPlaying: true)
+        handoff.switched(to: "g1", wasPlaying: true, at: t0)
         handoff.cancel()
-        XCTAssertNil(handoff.feedToStart(eventID: "g1", selected: feed(1, .confirmed)))
+        XCTAssertNil(handoff.feedToStart(eventID: "g1", selected: feed(1, .confirmed), at: settled))
     }
 
     func testGameHandoffQuickSwitchesKeepWaitingForTheLastGame() {
         var handoff = GameHandoff()
         let third = feed(3, .confirmed)
-        handoff.switched(to: "a", wasPlaying: true)
+        handoff.switched(to: "a", wasPlaying: true, at: t0)
         // Nothing is playing while the first handoff waits.
-        handoff.switched(to: "b", wasPlaying: false)
-        handoff.switched(to: "c", wasPlaying: false)
-        XCTAssertNil(handoff.feedToStart(eventID: "a", selected: feed(1, .confirmed)))
-        XCTAssertNil(handoff.feedToStart(eventID: "b", selected: feed(2, .confirmed)))
-        XCTAssertEqual(handoff.feedToStart(eventID: "c", selected: third), third)
+        handoff.switched(to: "b", wasPlaying: false, at: t0)
+        handoff.switched(to: "c", wasPlaying: false, at: t0)
+        XCTAssertNil(handoff.feedToStart(eventID: "a", selected: feed(1, .confirmed), at: settled))
+        XCTAssertNil(handoff.feedToStart(eventID: "b", selected: feed(2, .confirmed), at: settled))
+        XCTAssertEqual(handoff.feedToStart(eventID: "c", selected: third, at: settled), third)
     }
 
     func testGameHandoffSwitchAfterCancelOrFinishedResultWaitsForPlay() {
         var cancelled = GameHandoff()
-        cancelled.switched(to: "g1", wasPlaying: true)
+        cancelled.switched(to: "g1", wasPlaying: true, at: t0)
         cancelled.cancel()
-        cancelled.switched(to: "g2", wasPlaying: false)
-        XCTAssertNil(cancelled.feedToStart(eventID: "g2", selected: feed(2, .confirmed)))
+        cancelled.switched(to: "g2", wasPlaying: false, at: t0)
+        XCTAssertNil(cancelled.feedToStart(eventID: "g2", selected: feed(2, .confirmed), at: settled))
 
         var finished = GameHandoff()
-        finished.switched(to: "g1", wasPlaying: true)
-        XCTAssertNil(finished.feedToStart(eventID: "g1", selected: nil))
-        finished.switched(to: "g2", wasPlaying: false)
-        XCTAssertNil(finished.feedToStart(eventID: "g2", selected: feed(2, .confirmed)))
+        finished.switched(to: "g1", wasPlaying: true, at: t0)
+        XCTAssertNil(finished.feedToStart(eventID: "g1", selected: nil, at: settled))
+        finished.switched(to: "g2", wasPlaying: false, at: t0)
+        XCTAssertNil(finished.feedToStart(eventID: "g2", selected: feed(2, .confirmed), at: settled))
+    }
+
+    // The wait keeps a new connection from opening before the old one closed.
+
+    func testGameHandoffHoldsAConfirmedFeedUntilSixHundredMillisecondsAfterTheSwitch() {
+        var handoff = GameHandoff()
+        let confirmed = feed(1, .confirmed)
+        handoff.switched(to: "g1", wasPlaying: true, at: t0)
+        XCTAssertNil(handoff.feedToStart(eventID: "g1", selected: confirmed, at: t0 + .milliseconds(599)))
+        XCTAssertEqual(handoff.startTime(eventID: "g1"), t0 + .milliseconds(600))
+        XCTAssertEqual(handoff.feedToStart(eventID: "g1", selected: confirmed, at: t0 + .milliseconds(600)), confirmed)
+        XCTAssertNil(handoff.startTime(eventID: "g1"))
+    }
+
+    func testGameHandoffAnotherSwitchRestartsTheWait() {
+        var handoff = GameHandoff()
+        let second = feed(2, .confirmed)
+        handoff.switched(to: "a", wasPlaying: true, at: t0)
+        handoff.switched(to: "b", wasPlaying: false, at: t0 + .milliseconds(400))
+        XCTAssertNil(handoff.startTime(eventID: "a"))
+        XCTAssertNil(handoff.feedToStart(eventID: "b", selected: second, at: t0 + .milliseconds(999)))
+        XCTAssertEqual(handoff.feedToStart(eventID: "b", selected: second, at: t0 + .milliseconds(1000)), second)
+    }
+
+    func testGameHandoffCancelDuringTheWaitStartsNothing() {
+        var handoff = GameHandoff()
+        handoff.switched(to: "g1", wasPlaying: true, at: t0)
+        handoff.cancel()
+        XCTAssertNil(handoff.startTime(eventID: "g1"))
+        XCTAssertNil(handoff.feedToStart(eventID: "g1", selected: feed(1, .confirmed), at: settled))
+    }
+
+    func testGameHandoffHasNoWaitAfterAResultWithoutAConfirmedFeed() {
+        var handoff = GameHandoff()
+        handoff.switched(to: "g1", wasPlaying: true, at: t0)
+        XCTAssertNil(handoff.feedToStart(eventID: "g1", selected: nil, at: t0))
+        XCTAssertNil(handoff.startTime(eventID: "g1"))
     }
 
     // MARK: PadWatchState
@@ -269,12 +319,32 @@ final class PadLayoutTests: XCTestCase {
     }
 
     @MainActor
-    func testPadWatchStateChoosingTheOpenGameDoesNothing() {
+    func testPadWatchStateChoosingTheOpenGameWithNothingPushedDoesNothing() {
         let pad = PadWatchState()
         pad.choose(.game(event("1", score: "AWAY 0 — HOME 0")))
-        pad.path.append(ChannelSearchRoute(query: "Falcons"))
+        let first = pad.stackID
         pad.choose(.game(event("1", score: "AWAY 7 — HOME 0")))
-        XCTAssertEqual(pad.path.count, 1)
+        XCTAssertEqual(pad.stackID, first)
+        XCTAssertEqual(pad.selection?.id, "game-1")
+    }
+
+    @MainActor
+    func testPadWatchStateChoosingTheOpenGameReturnsToItsScreen() {
+        let pad = PadWatchState()
+        pad.choose(.game(event("1")))
+        let first = pad.stackID
+        // One pushed screen pops, and the game screen under it stays as it was.
+        pad.path.append(ChannelSearchRoute(query: "Falcons"))
+        pad.choose(.game(event("1")))
+        XCTAssertTrue(pad.path.isEmpty)
+        XCTAssertEqual(pad.stackID, first)
+
+        // Two need a fresh stack.
+        pad.path.append(ChannelSearchRoute(query: "Falcons"))
+        pad.path.append(channel(1))
+        pad.choose(.game(event("1")))
+        XCTAssertTrue(pad.path.isEmpty)
+        XCTAssertNotEqual(pad.stackID, first)
     }
 
     @MainActor
