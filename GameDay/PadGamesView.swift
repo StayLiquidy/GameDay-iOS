@@ -14,12 +14,20 @@ final class PadWatchState {
     private(set) var stackID = 0
 
     func choose(_ new: WatchSelection) {
-        guard new != selection else { return }
-        if !path.isEmpty {
-            path = NavigationPath()
-            stackID += 1
+        guard new != selection else {
+            // Tapping the open row again goes back to its own screen. One pushed
+            // screen pops, which leaves that screen as it was.
+            if path.count == 1 { path.removeLast() } else { clearPushedScreens() }
+            return
         }
+        clearPushedScreens()
         selection = new
+    }
+
+    private func clearPushedScreens() {
+        guard !path.isEmpty else { return }
+        path = NavigationPath()
+        stackID += 1
     }
 
     func close() {
@@ -64,6 +72,7 @@ struct PadGamesView: View {
                         .navigationDestination(for: ChannelSearchRoute.self) { ChannelSearchView(query: $0.query) }
                         .navigationDestination(for: LiveChannel.self) { WatchView(channel: $0) }
                 }
+                .environment(\.paneHidesBar, layout.hidesWatchBar(hasPushedScreen: !pad.path.isEmpty))
                 .id(pad.stackID)
                 .frame(width: showsWatch ? layout.watchWidth : geometry.size.width, height: geometry.size.height)
                 .padPane(isVisible: showsWatch)
@@ -79,6 +88,9 @@ struct PadGamesView: View {
                 }
             }
         }
+        // The keyboard covers the panes instead of shrinking them: the video keeps
+        // its size, and the layout keeps its orientation, while the owner types.
+        .ignoresSafeArea(.keyboard)
         .ignoresSafeArea(.container, edges: pad.isFullscreen ? .all : [])
         .background(GameDayTheme.background.ignoresSafeArea())
         .toolbar(pad.isFullscreen ? .hidden : .visible, for: .tabBar)
@@ -128,8 +140,15 @@ struct PadGamesView: View {
 #endif
 }
 
+extension EnvironmentValues {
+    /// True while the iPad watch pane's own screen needs no navigation bar.
+    @Entry var paneHidesBar = false
+}
+
 /// Nothing chosen yet: a dark screen where the video will play.
 private struct PadIdleView: View {
+    @Environment(\.paneHidesBar) private var paneHidesBar
+
     var body: some View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
@@ -150,12 +169,14 @@ private struct PadIdleView: View {
                     width: geometry.size.width,
                     height: VideoSizing.height(in: geometry.size, isFullscreen: false, isPad: true)
                 )
-                .background(Color.black)
+                // Only the screen itself is black, not the space above it.
+                .background(Color.black, ignoresSafeAreaEdges: [])
                 Spacer(minLength: 0)
             }
         }
         .background(GameDayTheme.background)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(paneHidesBar ? .hidden : .visible, for: .navigationBar)
     }
 }
 

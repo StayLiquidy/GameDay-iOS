@@ -32,7 +32,11 @@ struct PaneLayout: Equatable {
     let watchWidth: CGFloat
     let isSideBySide: Bool
 
-    func hidesWatchBar(hasPushedScreen: Bool) -> Bool { false }
+    /// Beside the list the watch pane needs no bar until it has somewhere to go
+    /// back from, which leaves that height to the video and its controls.
+    func hidesWatchBar(hasPushedScreen: Bool) -> Bool {
+        isSideBySide && !hasPushedScreen
+    }
 
     static func make(size: CGSize, hasSelection: Bool, isFullscreen: Bool) -> PaneLayout {
         let width = max(0, size.width)
@@ -62,27 +66,39 @@ enum VideoSizing {
 }
 
 struct GameHandoff {
-    private var waitingEventID: String?
+    /// The old stream's connection has to close before the next one opens, and a
+    /// game tapped past on the way to another should not open at all.
+    static let settle: Duration = .milliseconds(600)
+
+    private var waiting: (eventID: String, start: ContinuousClock.Instant)?
 
     /// A handoff that is still waiting counts as playing: the first tap already
     /// stopped the stream, and the owner has not asked to stop watching.
     mutating func switched(to eventID: String, wasPlaying: Bool, at now: ContinuousClock.Instant = .now) {
-        waitingEventID = wasPlaying || waitingEventID != nil ? eventID : nil
+        waiting = wasPlaying || waiting != nil ? (eventID, now + Self.settle) : nil
     }
 
-    func startTime(eventID: String) -> ContinuousClock.Instant? { nil }
+    /// When a confirmed feed that is being held may start.
+    func startTime(eventID: String) -> ContinuousClock.Instant? {
+        waiting?.eventID == eventID ? waiting?.start : nil
+    }
 
     mutating func feedToStart(
         eventID: String, selected: MatchedFeed?, at now: ContinuousClock.Instant = .now
     ) -> MatchedFeed? {
-        guard waitingEventID == eventID else { return nil }
-        // The new game's first result ends the handoff either way, so a feed
-        // that turns up minutes later never starts by itself.
-        waitingEventID = nil
-        return selected?.tier == .confirmed ? selected : nil
+        guard let waiting, waiting.eventID == eventID else { return nil }
+        // The new game's first result without a confirmed feed ends the handoff,
+        // so a feed that turns up minutes later never starts by itself.
+        guard let selected, selected.tier == .confirmed else {
+            self.waiting = nil
+            return nil
+        }
+        guard now >= waiting.start else { return nil }
+        self.waiting = nil
+        return selected
     }
 
     mutating func cancel() {
-        waitingEventID = nil
+        waiting = nil
     }
 }

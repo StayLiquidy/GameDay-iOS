@@ -279,6 +279,7 @@ struct WatchView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(PadWatchState.self) private var pad: PadWatchState?
+    @Environment(\.paneHidesBar) private var paneHidesBar
     let channel: LiveChannel
     @State private var activeURL: URL?
     @State private var activeEngine: PlaybackEngine?
@@ -342,7 +343,7 @@ struct WatchView: View {
                 }
             }
         }
-        .toolbar(fullscreen ? .hidden : .visible, for: .navigationBar)
+        .toolbar(fullscreen || paneHidesBar ? .hidden : .visible, for: .navigationBar)
         .toolbar(fullscreen ? .hidden : .visible, for: .tabBar)
         .ignoresSafeArea(.container, edges: fullscreen ? .all : [])
         .background(GameDayTheme.background)
@@ -392,6 +393,7 @@ struct EventWatchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(PadWatchState.self) private var pad: PadWatchState?
+    @Environment(\.paneHidesBar) private var paneHidesBar
     /// On iPad this one screen serves every game the owner picks.
     let event: SportsEvent
     @State private var selection = FeedSelection()
@@ -465,7 +467,7 @@ struct EventWatchView: View {
                 }
             }
         }
-        .toolbar(fullscreen ? .hidden : .visible, for: .navigationBar)
+        .toolbar(fullscreen || paneHidesBar ? .hidden : .visible, for: .navigationBar)
         .toolbar(fullscreen ? .hidden : .visible, for: .tabBar)
         .ignoresSafeArea(.container, edges: fullscreen ? .all : [])
         .background(GameDayTheme.background)
@@ -484,7 +486,14 @@ struct EventWatchView: View {
             guard !Task.isCancelled, pad?.isChosen(eventID: eventID) ?? true else { return }
             selection.update(feeds)
             loadingFeeds = false
-            if let feed = handoff.feedToStart(eventID: eventID, selected: selection.selected) { play(feed) }
+            var feed = handoff.feedToStart(eventID: eventID, selected: selection.selected)
+            if feed == nil, let start = handoff.startTime(eventID: eventID) {
+                // The Play button shows meanwhile; pressing it starts at once.
+                try? await Task.sleep(until: start, clock: .continuous)
+                guard !Task.isCancelled, pad?.isChosen(eventID: eventID) ?? true else { return }
+                feed = handoff.feedToStart(eventID: eventID, selected: selection.selected)
+            }
+            if let feed { play(feed) }
         }
         .onChange(of: activeURL) { _, value in
             AppOrientation.setPlayerActive(value != nil)
