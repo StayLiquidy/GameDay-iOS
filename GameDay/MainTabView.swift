@@ -166,6 +166,8 @@ struct FindGamesView: View {
             placement: pad == nil ? .automatic : .navigationBarDrawer(displayMode: .always),
             prompt: "Teams, leagues, channels"
         )
+        // Rows must not show through the status and search area of the pane.
+        .opaqueNavigationBarOnPad()
         .refreshable {
             async let schedules: Void = model.refreshSchedules(force: true)
             async let catalog: Void = model.refreshCatalog(force: true)

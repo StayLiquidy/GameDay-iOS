@@ -25,6 +25,17 @@ extension View {
     }
 }
 
+extension View {
+    @ViewBuilder func opaqueNavigationBarOnPad() -> some View {
+        if DeviceKind.isPad {
+            toolbarBackground(GameDayTheme.background, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+        } else {
+            self
+        }
+    }
+}
+
 private struct ReadingWidth: ViewModifier {
     @State private var width: CGFloat = 0
 

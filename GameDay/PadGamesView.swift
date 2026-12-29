@@ -98,7 +98,7 @@ struct PadGamesView: View {
             if showsBack {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { pad.close() } label: {
-                        Label("Games", systemImage: "chevron.left").labelStyle(.titleAndIcon)
+                        Label("Back to games", systemImage: "chevron.left")
                     }
                 }
             }
@@ -158,6 +158,8 @@ private extension View {
         opacity(isVisible ? 1 : 0)
             .allowsHitTesting(isVisible)
             .disabled(!isVisible)
+            // A container element, so hiding also reaches the list's cells.
+            .accessibilityElement(children: .contain)
             .accessibilityHidden(!isVisible)
             .zIndex(isVisible ? 1 : 0)
     }
