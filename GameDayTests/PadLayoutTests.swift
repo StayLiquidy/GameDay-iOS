@@ -298,4 +298,19 @@ final class PadLayoutTests: XCTestCase {
         XCTAssertTrue(pad.path.isEmpty)
         XCTAssertFalse(pad.isFullscreen)
     }
+
+    @MainActor
+    func testPadWatchStateStartsAFreshStackOnlyWhenScreensWerePushed() {
+        let pad = PadWatchState()
+        pad.choose(.game(event("1")))
+        let first = pad.stackID
+        // Nothing pushed: the stack, and the game screen in it, stay.
+        pad.choose(.game(event("2")))
+        XCTAssertEqual(pad.stackID, first)
+
+        pad.path.append(ChannelSearchRoute(query: "Falcons"))
+        pad.path.append(channel(1))
+        pad.choose(.game(event("3")))
+        XCTAssertNotEqual(pad.stackID, first)
+    }
 }
