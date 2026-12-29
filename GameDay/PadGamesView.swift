@@ -70,7 +70,7 @@ struct PadGamesView: View {
                 NavigationStack(path: $pad.path) {
                     watchRoot(showsBack: !layout.isSideBySide)
                         .navigationDestination(for: ChannelSearchRoute.self) { ChannelSearchView(query: $0.query) }
-                        .navigationDestination(for: LiveChannel.self) { WatchView(channel: $0) }
+                        .navigationDestination(for: LiveChannel.self) { WatchView(channel: $0).ignoresSafeArea(.keyboard) }
                 }
                 .environment(\.paneHidesBar, layout.hidesWatchBar(hasPushedScreen: !pad.path.isEmpty))
                 .id(pad.stackID)
@@ -114,6 +114,9 @@ struct PadGamesView: View {
                 PadIdleView()
             }
         }
+        // The stack avoids the keyboard again for its own screens, so the video
+        // has to opt out here too. "Search channels" still moves clear of it.
+        .ignoresSafeArea(.keyboard)
         .toolbar {
             if showsBack {
                 ToolbarItem(placement: .topBarLeading) {
