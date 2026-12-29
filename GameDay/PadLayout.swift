@@ -62,14 +62,18 @@ enum VideoSizing {
 struct GameHandoff {
     private var waitingEventID: String?
 
+    /// A handoff that is still waiting counts as playing: the first tap already
+    /// stopped the stream, and the owner has not asked to stop watching.
     mutating func switched(to eventID: String, wasPlaying: Bool) {
-        waitingEventID = wasPlaying ? eventID : nil
+        waitingEventID = wasPlaying || waitingEventID != nil ? eventID : nil
     }
 
     mutating func feedToStart(eventID: String, selected: MatchedFeed?) -> MatchedFeed? {
-        guard waitingEventID == eventID, let selected, selected.tier == .confirmed else { return nil }
+        guard waitingEventID == eventID else { return nil }
+        // The new game's first result ends the handoff either way, so a feed
+        // that turns up minutes later never starts by itself.
         waitingEventID = nil
-        return selected
+        return selected?.tier == .confirmed ? selected : nil
     }
 
     mutating func cancel() {
