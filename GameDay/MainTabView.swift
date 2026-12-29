@@ -158,16 +158,7 @@ struct FindGamesView: View {
 #endif
         }
         .navigationTitle("Find a Game")
-        // The iPad's tab bar already takes the top row; a large title under it
-        // would push the first game far down the narrow pane.
-        .navigationBarTitleDisplayMode(pad == nil ? .automatic : .inline)
-        .searchable(
-            text: $search,
-            placement: pad == nil ? .automatic : .navigationBarDrawer(displayMode: .always),
-            prompt: "Teams, leagues, channels"
-        )
-        // Rows must not show through the status and search area of the pane.
-        .opaqueNavigationBarOnPad()
+        .modifier(GameListSearch(text: $search))
         .refreshable {
             async let schedules: Void = model.refreshSchedules(force: true)
             async let catalog: Void = model.refreshCatalog(force: true)
@@ -332,6 +323,27 @@ struct FindGamesView: View {
         shownSections = GameListFilter.apply(
             sections, sport: sport, query: SportsText.normalize(search), searchKeys: searchKeys
         )
+    }
+}
+
+/// The list's search field. The iPhone gets exactly the 0.15 call: naming even
+/// the default title mode and placement there hid the field.
+private struct GameListSearch: ViewModifier {
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        if DeviceKind.isPad {
+            content
+                // The iPad's tab bar already takes the top row; a large title under
+                // it would push the first game far down the narrow pane.
+                .navigationBarTitleDisplayMode(.inline)
+                .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Teams, leagues, channels")
+                // Rows must not show through the status and search area of the pane.
+                .toolbarBackground(GameDayTheme.background, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+        } else {
+            content.searchable(text: $text, prompt: "Teams, leagues, channels")
+        }
     }
 }
 
