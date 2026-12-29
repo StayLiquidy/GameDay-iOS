@@ -133,6 +133,13 @@ private struct KSPlayerSurface: UIViewRepresentable {
     }
 }
 
+/// A clear view that claims the touches in its frame, so the player under it
+/// does not also read them as "show or hide the controls".
+private struct TouchShield: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView { UIView() }
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
 private struct GameDayPlayerSurface: View {
     @EnvironmentObject private var model: AppModel
     let url: URL
@@ -216,6 +223,9 @@ private struct GameDayPlayerSurface: View {
                 .accessibilityLabel(isFullscreen ? "Exit full screen" : "Enter full screen")
             }
             .buttonStyle(.plain)
+            // On iPad KSPlayer's own tap recognizer takes these touches unless a
+            // view of GameDay's sits between the buttons and the player.
+            .background { if DeviceKind.isPad && controlsVisible { TouchShield() } }
             .padding(12)
             .zIndex(10)
             .opacity(controlsVisible ? 1 : 0)
