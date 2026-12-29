@@ -227,9 +227,10 @@ struct FindGamesView: View {
             label()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
+                // On the content: a game row is one element of its own.
+                .accessibilityAddTraits(isOpen ? .isSelected : [])
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(isOpen ? .isSelected : [])
         .listRowBackground(
             (isOpen ? GameDayTheme.surfaceRaised : GameDayTheme.background)
                 .overlay(alignment: .leading) {
