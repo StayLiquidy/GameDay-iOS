@@ -433,6 +433,11 @@ struct EventWatchView: View {
                 .frame(width: geometry.size.width, height: VideoSizing.height(in: geometry.size, isFullscreen: fullscreen, isPad: DeviceKind.isPad))
 
                 if !fullscreen {
+                    if pad != nil, hasFeedControls {
+                        feedControls
+                            .padding(.horizontal, 20)
+                            .padding(.top, 12)
+                    }
                     ScrollViewReader { proxy in
                         List {
                             Group {
@@ -616,37 +621,47 @@ struct EventWatchView: View {
         }
     }
 
+    private var hasFeedControls: Bool {
+        selection.selected != nil && (activeURL != nil || selection.next() != nil)
+    }
+
+    /// Stop and Next: a row of the list on iPhone, fixed under the video on iPad
+    /// so they never fall below the fold.
+    @ViewBuilder private var feedControls: some View {
+        let controls = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+        controls {
+            if activeURL != nil {
+                Button {
+                    handoff.cancel()
+                    stop()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity, minHeight: 32)
+                }
+            }
+            if let next = selection.next() {
+                Button { select(next) } label: {
+                    Label("Next", systemImage: "forward.fill").frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .accessibilityHint("Plays the next feed")
+            }
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: 14))
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+        .tint(GameDayTheme.lightPurple)
+    }
+
     @ViewBuilder private var feedSections: some View {
         if let selected = selection.selected {
             Section {
                 FeedSummary(feed: selected)
                     .listRowSeparator(.hidden)
-                if activeURL != nil || selection.next() != nil {
-                    let controls = typeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(spacing: 12))
-                        : AnyLayout(HStackLayout(spacing: 12))
-                    controls {
-                        if activeURL != nil {
-                            Button {
-                                handoff.cancel()
-                                stop()
-                            } label: {
-                                Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity, minHeight: 32)
-                            }
-                        }
-                        if let next = selection.next() {
-                            Button { select(next) } label: {
-                                Label("Next", systemImage: "forward.fill").frame(maxWidth: .infinity, minHeight: 32)
-                            }
-                            .accessibilityHint("Plays the next feed")
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.roundedRectangle(radius: 14))
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-                    .tint(GameDayTheme.lightPurple)
-                    .id("feed-controls")
-                    .listRowSeparator(.hidden)
+                if pad == nil, hasFeedControls {
+                    feedControls
+                        .id("feed-controls")
+                        .listRowSeparator(.hidden)
                 }
             } header: {
                 sectionTitle(activeURL == nil ? "Selected feed" : "Playing")
