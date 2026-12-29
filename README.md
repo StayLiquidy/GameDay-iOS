@@ -10,13 +10,21 @@ Refresh the source, select GameDay, and sign/install using the certificate confi
 
 Releases: https://github.com/StayLiquidy/GameDay-iOS/releases
 
-This repository contains only the native iPhone project. No provider credentials, playlists, developer certificates, or device profiles are included.
+This repository contains only the native iPhone and iPad project. No provider credentials, playlists, developer certificates, or device profiles are included.
 
 ## Publishing subsequent updates
 
 Update `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` for both configurations in `GameDay.xcodeproj/project.pbxproj`, commit, and push a matching version-only tag such as `v0.13`. Increment the marketing version for every public update; keep the build number separate in the app and feed metadata so GitHub-based app importers compare versions correctly. The release workflow builds an unsigned IPA and publishes `GameDay.ipa`, `icon.png`, and `source.json`. The source URL above stays the same; refresh it in FlareStore to see the new version. Installation still requires your signing certificate and the normal iOS confirmation.
 
 For a local release, archive with `CODE_SIGNING_ALLOWED=NO`, then run `python3 scripts/package_release.py path/to/GameDay.xcarchive`. Upload the three files in `dist/` to the matching GitHub release. The workflow requires a macOS runner with Xcode 26 and package download access.
+
+## Version 0.16 (build 23)
+
+- GameDay is now a native iPad app (iPadOS 17 or later), in every orientation and window size.
+- When there is room, the game list stays on the left while the game plays on the right. In portrait or a small window it works like the iPhone.
+- If you are already watching, choosing another game with a ready feed stops the current stream and starts the new one. Otherwise playback still waits for Play.
+- Full screen on iPad works in any orientation, and playback continues when the iPad is rotated.
+- The iPhone app looks and works as before.
 
 ## Version 0.15 (build 22)
 
@@ -66,12 +74,12 @@ This Xcode project implements the first native milestone:
 - KSPlayer's FFmpeg/Metal engine as the default player, with optional AVKit fallback
 - Saved playback controls for hardware decoding, asynchronous decompression, and adaptive frame rate
 - Automatic deinterlacing is visible but temporarily disabled because KSPlayer 2.3.4 can crash on some live MPEG-TS feeds when it is enabled
-- Portrait-only browsing with automatic, in-place landscape fullscreen while a feed is playing
+- Portrait-only browsing on iPhone with automatic, in-place landscape fullscreen while a feed is playing
 - App-managed fullscreen controls avoid KSPlayer's UIKit re-parenting path so playback continues through rotation
 - Fullscreen hides the tab and navigation bars, ignores landscape safe-area edges, and defaults to aspect-fit so the full picture remains visible
 - A fullscreen Fit/Fill control switches between uncropped video and edge-to-edge cropped video
 - The app's Fit/Fill, Picture in Picture, and minimize controls fade with KSPlayer's standard playback controls
-- KSPlayer Picture in Picture supports a manual PiP button and automatic PiP when leaving the app, subject to the iPhone's system PiP preference
+- KSPlayer Picture in Picture supports a manual PiP button and automatic PiP when leaving the app, subject to the device's system PiP preference
 - No provider credentials, profiles, or stream URLs in source or diagnostics
 
 The provider host may use HTTP or HTTPS, including hostnames that change when a subscription migrates. HTTPS is preferred because HTTP sends provider credentials and stream traffic without transport encryption. Do not add credentials to source, tests, screenshots, or diagnostics.
