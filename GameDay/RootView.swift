@@ -73,6 +73,8 @@ struct ConnectionView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(24)
+            .frame(maxWidth: GameDayTheme.formWidth)
+            .frame(maxWidth: .infinity)
         }
         .onAppear {
             if model.errorMessage != nil || !model.savedHost.isEmpty {

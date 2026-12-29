@@ -1,0 +1,164 @@
+import SwiftUI
+
+/// What the iPad's two panes share: what is being watched, and how.
+@MainActor
+@Observable
+final class PadWatchState {
+    private(set) var selection: WatchSelection?
+    var isFullscreen = false
+    /// Screens pushed inside the watch pane, such as "Search channels".
+    var path = NavigationPath()
+
+    func choose(_ new: WatchSelection) {
+        guard new != selection else { return }
+        path = NavigationPath()
+        selection = new
+    }
+
+    func close() {
+        isFullscreen = false
+        path = NavigationPath()
+        selection = nil
+    }
+
+    /// Read by async work, which must not act for a game the owner has left.
+    func isChosen(eventID: String) -> Bool {
+        if case .game(let event) = selection { return event.id == eventID }
+        return false
+    }
+}
+
+struct ChannelSearchRoute: Hashable {
+    let query: String
+}
+
+/// The iPad's first tab: the list beside the video when there is room. Both
+/// panes are always in the tree and only their size and visibility change, so
+/// rotating, resizing or full screen never rebuilds the player.
+struct PadGamesView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var pad = PadWatchState()
+
+    var body: some View {
+        GeometryReader { geometry in
+            let layout = PaneLayout.make(
+                size: geometry.size, hasSelection: pad.selection != nil, isFullscreen: pad.isFullscreen
+            )
+            let showsList = layout.listWidth > 0
+            let showsWatch = layout.watchWidth > 0
+
+            ZStack(alignment: .topLeading) {
+                NavigationStack { FindGamesView() }
+                    .frame(width: showsList ? layout.listWidth : geometry.size.width, height: geometry.size.height)
+                    .padPane(isVisible: showsList)
+
+                NavigationStack(path: $pad.path) {
+                    watchRoot(showsBack: !layout.isSideBySide)
+                        .navigationDestination(for: ChannelSearchRoute.self) { ChannelSearchView(query: $0.query) }
+                        .navigationDestination(for: LiveChannel.self) { WatchView(channel: $0) }
+                }
+                .frame(width: showsWatch ? layout.watchWidth : geometry.size.width, height: geometry.size.height)
+                .padPane(isVisible: showsWatch)
+                .offset(x: layout.listWidth)
+
+                if layout.isSideBySide {
+                    Rectangle()
+                        .fill(GameDayTheme.surfaceRaised)
+                        .frame(width: 1, height: geometry.size.height)
+                        .offset(x: layout.listWidth)
+                        .ignoresSafeArea(.container, edges: .vertical)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .ignoresSafeArea(.container, edges: pad.isFullscreen ? .all : [])
+        .background(GameDayTheme.background.ignoresSafeArea())
+        .toolbar(pad.isFullscreen ? .hidden : .visible, for: .tabBar)
+        .statusBarHidden(pad.isFullscreen)
+        .persistentSystemOverlays(pad.isFullscreen ? .hidden : .automatic)
+        .environment(pad)
+#if DEBUG
+        .task { openDemoScreen() }
+#endif
+    }
+
+    @ViewBuilder private func watchRoot(showsBack: Bool) -> some View {
+        Group {
+            switch pad.selection {
+            case .game(let event):
+                // One view for every game, so switching keeps the handoff.
+                EventWatchView(event: event)
+            case .channel(let channel):
+                WatchView(channel: channel).id(channel.streamID)
+            case nil:
+                PadIdleView()
+            }
+        }
+        .toolbar {
+            if showsBack {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { pad.close() } label: {
+                        Label("Games", systemImage: "chevron.left").labelStyle(.titleAndIcon)
+                    }
+                }
+            }
+        }
+    }
+
+#if DEBUG
+    private func openDemoScreen() {
+        let id: String
+        switch DemoScreen.current {
+        case "game", "game-bottom", "game-controls", "search": id = "demo-backups"
+        case "game-likely": id = "demo-likely"
+        case "game-nofeed", "game-nofeed-bottom": id = "demo-nofeed"
+        default: return
+        }
+        guard pad.selection == nil, let event = model.events.first(where: { $0.id == id }) else { return }
+        pad.choose(.game(event))
+    }
+#endif
+}
+
+/// Nothing chosen yet: a dark screen where the video will play.
+private struct PadIdleView: View {
+    var body: some View {
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                VStack(spacing: 10) {
+                    Image(systemName: "play.tv")
+                        .font(.largeTitle)
+                        .foregroundStyle(GameDayTheme.muted)
+                        .accessibilityHidden(true)
+                    Text("Pick a game")
+                        .font(.title3.weight(.semibold))
+                    Text("It plays here, and the list stays put.")
+                        .font(.subheadline)
+                        .foregroundStyle(GameDayTheme.muted)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 24)
+                .frame(
+                    width: geometry.size.width,
+                    height: VideoSizing.height(in: geometry.size, isFullscreen: false, isPad: true)
+                )
+                .background(Color.black)
+                Spacer(minLength: 0)
+            }
+        }
+        .background(GameDayTheme.background)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private extension View {
+    /// A pane that is off screen stays alive but takes no touches or focus and
+    /// is not read by VoiceOver.
+    func padPane(isVisible: Bool) -> some View {
+        opacity(isVisible ? 1 : 0)
+            .allowsHitTesting(isVisible)
+            .disabled(!isVisible)
+            .accessibilityHidden(!isVisible)
+            .zIndex(isVisible ? 1 : 0)
+    }
+}

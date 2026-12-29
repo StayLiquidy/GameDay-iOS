@@ -240,12 +240,14 @@ private struct GameDayPlayerSurface: View {
 struct WatchView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(PadWatchState.self) private var pad: PadWatchState?
     let channel: LiveChannel
     @State private var activeURL: URL?
     @State private var activeEngine: PlaybackEngine?
     @State private var status = "Ready to play"
 
-    private var fullscreen: Bool { activeURL != nil && verticalSizeClass == .compact }
+    /// The iPad asks for full screen; the iPhone gets it by turning sideways.
+    private var fullscreen: Bool { activeURL != nil && (pad?.isFullscreen ?? (verticalSizeClass == .compact)) }
 
     var body: some View {
         GeometryReader { geometry in
@@ -257,7 +259,7 @@ struct WatchView: View {
                             url: activeURL,
                             engine: activeEngine,
                             isFullscreen: fullscreen,
-                            toggleFullscreen: { AppOrientation.toggleFullscreen(isCurrentlyLandscape: fullscreen) }
+                            toggleFullscreen: toggleFullscreen
                         )
                         .id("\(activeEngine.rawValue)-\(activeURL.absoluteString)")
                     } else {
@@ -268,7 +270,7 @@ struct WatchView: View {
                         }
                     }
                 }
-                .frame(width: geometry.size.width, height: fullscreen ? geometry.size.height : geometry.size.width * 9 / 16)
+                .frame(width: geometry.size.width, height: VideoSizing.height(in: geometry.size, isFullscreen: fullscreen, isPad: DeviceKind.isPad))
 
                 if !fullscreen {
                     VStack(alignment: .leading, spacing: 16) {
@@ -308,10 +310,22 @@ struct WatchView: View {
         .background(GameDayTheme.background)
         .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: activeURL) { _, value in AppOrientation.setPlayerActive(value != nil) }
+        .onChange(of: activeURL) { _, value in
+            AppOrientation.setPlayerActive(value != nil)
+            if value == nil { pad?.isFullscreen = false }
+        }
         .onDisappear {
             AppOrientation.setPlayerActive(false)
+            pad?.isFullscreen = false
             stopPlayback()
+        }
+    }
+
+    private func toggleFullscreen() {
+        if let pad {
+            pad.isFullscreen.toggle()
+        } else {
+            AppOrientation.toggleFullscreen(isCurrentlyLandscape: fullscreen)
         }
     }
 
@@ -330,6 +344,7 @@ struct WatchView: View {
 
 struct EventWatchView: View {
     private struct FeedInputs: Equatable {
+        let eventID: String
         let matches: [MatchedFeed]?
         let catalogFetchedAt: Date?
     }
@@ -338,17 +353,23 @@ struct EventWatchView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(PadWatchState.self) private var pad: PadWatchState?
+    /// On iPad this one screen serves every game the owner picks.
     let event: SportsEvent
     @State private var selection = FeedSelection()
     @State private var activeURL: URL?
     @State private var activeEngine: PlaybackEngine?
     @State private var loadingFeeds = true
     @State private var showsPossible = false
+    @State private var handoff = GameHandoff()
+    @State private var shownEventID: String?
+    /// Part of the player's identity, so a new game never inherits a player.
+    @State private var gameCount = 0
 #if DEBUG
     @State private var showsDemoSearch = false
 #endif
 
-    private var fullscreen: Bool { activeURL != nil && verticalSizeClass == .compact }
+    private var fullscreen: Bool { activeURL != nil && (pad?.isFullscreen ?? (verticalSizeClass == .compact)) }
     /// Scores and the game clock keep moving after the screen opens.
     private var current: SportsEvent { model.events.first { $0.id == event.id } ?? event }
 
@@ -362,14 +383,14 @@ struct EventWatchView: View {
                             url: activeURL,
                             engine: activeEngine,
                             isFullscreen: fullscreen,
-                            toggleFullscreen: { AppOrientation.toggleFullscreen(isCurrentlyLandscape: fullscreen) }
+                            toggleFullscreen: toggleFullscreen
                         )
-                        .id("\(activeEngine.rawValue)-\(activeURL.absoluteString)")
+                        .id("\(gameCount)-\(activeEngine.rawValue)-\(activeURL.absoluteString)")
                     } else {
                         poster
                     }
                 }
-                .frame(width: geometry.size.width, height: fullscreen ? geometry.size.height : geometry.size.width * 9 / 16)
+                .frame(width: geometry.size.width, height: VideoSizing.height(in: geometry.size, isFullscreen: fullscreen, isPad: DeviceKind.isPad))
 
                 if !fullscreen {
                     ScrollViewReader { proxy in
@@ -401,6 +422,8 @@ struct EventWatchView: View {
                         }
 #endif
                     }
+                    // Another game starts at the top of its own feed list.
+                    .id(event.id)
                 }
             }
         }
@@ -414,16 +437,48 @@ struct EventWatchView: View {
         .navigationDestination(isPresented: $showsDemoSearch) { ChannelSearchView(query: searchQuery) }
         .task { showsDemoSearch = DemoScreen.current == "search" }
 #endif
-        .task(id: FeedInputs(matches: model.feedMatches[event.id], catalogFetchedAt: model.catalogFetchedAt)) {
+        .onChange(of: event.id, initial: true) { _, _ in showCurrentGame() }
+        .task(id: FeedInputs(eventID: event.id, matches: model.feedMatches[event.id], catalogFetchedAt: model.catalogFetchedAt)) {
+            showCurrentGame()
+            let eventID = event.id
             let feeds = await model.matchedFeeds(for: current)
-            guard !Task.isCancelled else { return }
+            // A result for a game that is no longer chosen changes nothing.
+            guard !Task.isCancelled, pad?.isChosen(eventID: eventID) ?? true else { return }
             selection.update(feeds)
             loadingFeeds = false
+            if let feed = handoff.feedToStart(eventID: eventID, selected: selection.selected) { play(feed) }
         }
-        .onChange(of: activeURL) { _, value in AppOrientation.setPlayerActive(value != nil) }
+        .onChange(of: activeURL) { _, value in
+            AppOrientation.setPlayerActive(value != nil)
+            if value == nil { pad?.isFullscreen = false }
+        }
         .onDisappear {
             AppOrientation.setPlayerActive(false)
+            pad?.isFullscreen = false
+            handoff.cancel()
             stop()
+        }
+    }
+
+    /// Resets the screen when the iPad list hands it another game.
+    private func showCurrentGame() {
+        guard shownEventID != event.id else { return }
+        if shownEventID != nil {
+            handoff.switched(to: event.id, wasPlaying: activeURL != nil)
+            stop()
+            gameCount += 1
+            selection = FeedSelection()
+            loadingFeeds = true
+            showsPossible = false
+        }
+        shownEventID = event.id
+    }
+
+    private func toggleFullscreen() {
+        if let pad {
+            pad.isFullscreen.toggle()
+        } else {
+            AppOrientation.toggleFullscreen(isCurrentlyLandscape: fullscreen)
         }
     }
 
@@ -525,7 +580,10 @@ struct EventWatchView: View {
                         : AnyLayout(HStackLayout(spacing: 12))
                     controls {
                         if activeURL != nil {
-                            Button { stop() } label: {
+                            Button {
+                                handoff.cancel()
+                                stop()
+                            } label: {
                                 Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity, minHeight: 32)
                             }
                         }
@@ -615,17 +673,24 @@ struct EventWatchView: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .tint(GameDayTheme.purple)
             .disabled(model.catalogRefreshing)
-            NavigationLink {
-                ChannelSearchView(query: searchQuery)
-            } label: {
-                Label("Search channels", systemImage: "magnifyingglass").frame(minHeight: 44)
-            }
+            searchChannelsLink
             if let error = model.catalogRefreshError {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.footnote).foregroundStyle(.orange)
             }
         }
         .padding(.vertical, 6)
+    }
+
+    /// On iPad the push goes through the pane's path, so choosing another game
+    /// can clear it.
+    @ViewBuilder private var searchChannelsLink: some View {
+        let label = Label("Search channels", systemImage: "magnifyingglass").frame(minHeight: 44)
+        if pad != nil {
+            NavigationLink(value: ChannelSearchRoute(query: searchQuery)) { label }
+        } else {
+            NavigationLink { ChannelSearchView(query: searchQuery) } label: { label }
+        }
     }
 
     private func header(_ title: String) -> some View {
@@ -672,6 +737,8 @@ struct EventWatchView: View {
     }
 
     private func play(_ feed: MatchedFeed) {
+        // Play, a picked feed and Next all settle what should be on.
+        handoff.cancel()
         stop()
         selection.commit()
         guard let url = model.streamURL(for: feed.channel) else { return }

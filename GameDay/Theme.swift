@@ -8,6 +8,31 @@ enum GameDayTheme {
     static let lightPurple = Color(red: 0.68, green: 0.52, blue: 1.0)
     static let muted = Color(red: 0.58, green: 0.57, blue: 0.64)
     static let live = Color(red: 1.0, green: 0.42, blue: 0.40)
+    /// Widest a settings list or a sign-in form grows on an iPad.
+    static let readingWidth: CGFloat = 700
+    static let formWidth: CGFloat = 480
+}
+
+extension View {
+    /// Centers a settings list at a comfortable width on iPad. The list itself
+    /// stays full width, so it still scrolls from the margins.
+    @ViewBuilder func readingWidth() -> some View {
+        if DeviceKind.isPad {
+            modifier(ReadingWidth())
+        } else {
+            self
+        }
+    }
+}
+
+private struct ReadingWidth: ViewModifier {
+    @State private var width: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.horizontal, max(20, (width - GameDayTheme.readingWidth) / 2), for: .scrollContent)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
 }
 
 struct PrimaryButtonStyle: ButtonStyle {

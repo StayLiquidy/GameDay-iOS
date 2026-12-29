@@ -8,7 +8,7 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            NavigationStack(path: $gamesPath) { FindGamesView() }
+            findAGame
                 .tabItem { Label("Find a Game", systemImage: "sportscourt") }
                 .tag(0)
             NavigationStack { CategoriesView() }
@@ -22,6 +22,7 @@ struct MainTabView: View {
         .toolbarBackground(.visible, for: .tabBar)
 #if DEBUG
         .task {
+            // The iPad container opens its own demo game.
             switch DemoScreen.current {
             case "game", "game-bottom", "game-controls": openDemoGame("demo-backups")
             case "game-likely": openDemoGame("demo-likely")
@@ -32,6 +33,15 @@ struct MainTabView: View {
             }
         }
 #endif
+    }
+
+    /// iPad keeps the list beside the video; the iPhone pushes screens.
+    @ViewBuilder private var findAGame: some View {
+        if DeviceKind.isPad {
+            PadGamesView()
+        } else {
+            NavigationStack(path: $gamesPath) { FindGamesView() }
+        }
     }
 
 #if DEBUG
@@ -69,6 +79,8 @@ struct FindGamesView: View {
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Set only inside the iPad container, where rows choose instead of push.
+    @Environment(PadWatchState.self) private var pad: PadWatchState?
     @State private var search = ""
     @State private var sport: Sport = .all
     @State private var browserMode: BrowserMode = .games
@@ -120,14 +132,13 @@ struct FindGamesView: View {
                             Text("No enabled channels match these filters.").foregroundStyle(.secondary)
                         } else {
                             ForEach(filteredChannels) { channel in
-                                NavigationLink(value: channel) { ChannelRow(channel: channel) }
+                                channelRow(channel)
                             }
                             if filteredChannels.count == 300 {
                                 Text("Showing the first 300 matches. Search to narrow the catalog.").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
-                    .listRowBackground(GameDayTheme.background)
                 }
             }
             .listStyle(.plain)
@@ -175,6 +186,49 @@ struct FindGamesView: View {
         }
     }
 
+    @ViewBuilder private func gameRow(_ event: SportsEvent) -> some View {
+        let row = GameRow(event: event, showSport: sport == .all)
+        if let pad {
+            choiceRow(.game(event), in: pad) { row }
+        } else {
+            NavigationLink(value: event) { row }
+                .listRowBackground(GameDayTheme.background)
+        }
+    }
+
+    @ViewBuilder private func channelRow(_ channel: LiveChannel) -> some View {
+        if let pad {
+            choiceRow(.channel(channel), in: pad) { ChannelRow(channel: channel) }
+        } else {
+            NavigationLink(value: channel) { ChannelRow(channel: channel) }
+                .listRowBackground(GameDayTheme.background)
+        }
+    }
+
+    /// An iPad row. The open one is raised and edged, and reads as selected.
+    private func choiceRow(
+        _ choice: WatchSelection, in pad: PadWatchState, @ViewBuilder label: () -> some View
+    ) -> some View {
+        let isOpen = pad.selection == choice
+        return Button {
+            // A search keyboard would cover the screen that just opened.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            pad.choose(choice)
+        } label: {
+            label()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
+        .listRowBackground(
+            (isOpen ? GameDayTheme.surfaceRaised : GameDayTheme.background)
+                .overlay(alignment: .leading) {
+                    if isOpen { GameDayTheme.purple.frame(width: 4) }
+                }
+        )
+    }
+
     private var sportChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -217,10 +271,9 @@ struct FindGamesView: View {
                 Section {
                     if !collapsible || showsFinished {
                         ForEach(section.events) { event in
-                            NavigationLink(value: event) { GameRow(event: event, showSport: sport == .all) }
+                            gameRow(event)
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) { FavoriteTeamButtons(event: event) }
                                 .contextMenu { FavoriteTeamButtons(event: event) }
-                                .listRowBackground(GameDayTheme.background)
                         }
                     }
                 } header: {
@@ -336,6 +389,7 @@ struct CategoriesView: View {
                 }
             }
         }
+        .readingWidth()
         .navigationTitle("Categories")
         .searchable(text: $search, prompt: "US, NFL, DAZN…")
         .sheet(isPresented: $showingSmartDisable) { SmartDisableView() }
@@ -428,7 +482,9 @@ struct SettingsView: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
-        }.navigationTitle("Settings")
+        }
+        .readingWidth()
+        .navigationTitle("Settings")
 #if DEBUG
         .navigationDestination(isPresented: $showsDemoConnections) { ConnectionsSettingsView() }
         .navigationDestination(isPresented: $showsDemoGuide) { TVGuideSettingsView() }
@@ -481,7 +537,9 @@ struct ConnectionsSettingsView: View {
                 }
             }
             Section { Button("Disconnect Provider", role: .destructive) { model.disconnect() } }
-        }.navigationTitle("Connections")
+        }
+        .readingWidth()
+        .navigationTitle("Connections")
     }
 }
 
@@ -506,7 +564,9 @@ struct ScoresSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section { Text("Scores come from public sports schedule sources. They never receive provider credentials and may be delayed or unavailable.").font(.caption).foregroundStyle(.secondary) }
-        }.navigationTitle("Scores")
+        }
+        .readingWidth()
+        .navigationTitle("Scores")
     }
 }
 
@@ -533,10 +593,12 @@ struct PlaybackSettingsView: View {
             }
             .disabled(model.playbackEngine == .avKit)
             Section {
-                Text("Changes apply the next time a feed starts. Automatic deinterlacing is temporarily disabled because it can crash KSPlayer 2.3.4 on some live feeds. Automatic Picture in Picture also depends on the iPhone's Start PiP Automatically setting. AVKit remains available as a manual engine and an optional automatic fallback.")
+                Text("Changes apply the next time a feed starts. Automatic deinterlacing is temporarily disabled because it can crash KSPlayer 2.3.4 on some live feeds. Automatic Picture in Picture also depends on the \(DeviceKind.name)'s Start PiP Automatically setting. AVKit remains available as a manual engine and an optional automatic fallback.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-        }.navigationTitle("Playback")
+        }
+        .readingWidth()
+        .navigationTitle("Playback")
     }
 }
 
@@ -609,6 +671,7 @@ struct TVGuideSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+        .readingWidth()
         .navigationTitle("TV Guide")
         .toolbar { EditButton().disabled(model.guideSources.count < 2) }
         .fileImporter(
