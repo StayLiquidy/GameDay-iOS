@@ -8,10 +8,17 @@ final class PadWatchState {
     var isFullscreen = false
     /// Screens pushed inside the watch pane, such as "Search channels".
     var path = NavigationPath()
+    /// The pane stack's identity. SwiftUI can leave the top screen showing when
+    /// two are popped at once, so pushed screens are cleared with a new stack.
+    /// The game screen under them has already stopped its stream.
+    private(set) var stackID = 0
 
     func choose(_ new: WatchSelection) {
         guard new != selection else { return }
-        path = NavigationPath()
+        if !path.isEmpty {
+            path = NavigationPath()
+            stackID += 1
+        }
         selection = new
     }
 
@@ -57,6 +64,7 @@ struct PadGamesView: View {
                         .navigationDestination(for: ChannelSearchRoute.self) { ChannelSearchView(query: $0.query) }
                         .navigationDestination(for: LiveChannel.self) { WatchView(channel: $0) }
                 }
+                .id(pad.stackID)
                 .frame(width: showsWatch ? layout.watchWidth : geometry.size.width, height: geometry.size.height)
                 .padPane(isVisible: showsWatch)
                 .offset(x: layout.listWidth)
