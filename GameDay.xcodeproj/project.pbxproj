@@ -31,6 +31,7 @@
 		A10000000000000000000030 /* GameBrowserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000030 /* GameBrowserTests.swift */; };
 		A10000000000000000000031 /* GameBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000031 /* GameBrowser.swift */; };
 		A10000000000000000000034 /* GameViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000034 /* GameViews.swift */; };
+		A10000000000000000000035 /* PadLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000035 /* PadLayout.swift */; };
 		A10000000000000000000036 /* PadLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000036 /* PadLayoutTests.swift */; };
 		A10000000000000000000033 /* GamePresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000033 /* GamePresentation.swift */; };
 		A10000000000000000000032 /* GamePresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000032 /* GamePresentationTests.swift */; };
@@ -77,6 +78,7 @@
 		B10000000000000000000030 /* GameBrowserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameBrowserTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000031 /* GameBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameBrowser.swift; sourceTree = "<group>"; };
 		B10000000000000000000034 /* GameViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameViews.swift; sourceTree = "<group>"; };
+		B10000000000000000000035 /* PadLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadLayout.swift; sourceTree = "<group>"; };
 		B10000000000000000000036 /* PadLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadLayoutTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000033 /* GamePresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamePresentation.swift; sourceTree = "<group>"; };
 		B10000000000000000000032 /* GamePresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamePresentationTests.swift; sourceTree = "<group>"; };
@@ -142,6 +144,7 @@
 				B10000000000000000000031 /* GameBrowser.swift */,
 				B10000000000000000000034 /* GameViews.swift */,
 				B10000000000000000000033 /* GamePresentation.swift */,
+				B10000000000000000000035 /* PadLayout.swift */,
 			);
 			path = GameDay;
 			sourceTree = "<group>";
@@ -298,6 +301,7 @@
 				A10000000000000000000031 /* GameBrowser.swift in Sources */,
 				A10000000000000000000034 /* GameViews.swift in Sources */,
 				A10000000000000000000033 /* GamePresentation.swift in Sources */,
+				A10000000000000000000035 /* PadLayout.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
