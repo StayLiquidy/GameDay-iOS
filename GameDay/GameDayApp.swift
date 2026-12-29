@@ -9,19 +9,21 @@ final class GameDayAppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
-        Self.supportedOrientations
+        DeviceKind.isPad ? .all : Self.supportedOrientations
     }
 }
 
 @MainActor
 enum AppOrientation {
     static func setPlayerActive(_ active: Bool) {
+        guard !DeviceKind.isPad else { return }
         GameDayAppDelegate.supportedOrientations = active ? .allButUpsideDown : .portrait
         updateSupportedOrientations()
         if !active { request(.portrait) }
     }
 
     static func toggleFullscreen(isCurrentlyLandscape: Bool) {
+        guard !DeviceKind.isPad else { return }
         GameDayAppDelegate.supportedOrientations = isCurrentlyLandscape ? .portrait : .allButUpsideDown
         updateSupportedOrientations()
         request(isCurrentlyLandscape ? .portrait : .landscapeRight)

@@ -1,4 +1,4 @@
-name: Build iPhone release
+name: Build iPhone and iPad release
 on:
   push:
     tags: ['v*']
@@ -10,7 +10,7 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-      - name: Build unsigned iPhone archive
+      - name: Build unsigned iPhone and iPad archive
         run: >-
           xcodebuild archive -project GameDay.xcodeproj -scheme GameDay
           -configuration Release -destination 'generic/platform=iOS'

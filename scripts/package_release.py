@@ -43,13 +43,13 @@ shutil.copyfile(root / "GameDay/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.
 release_url = f"https://github.com/{args.repository}/releases/download/{tag}"
 source_url = f"https://github.com/{args.repository}/releases/latest/download/source.json"
 date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-description = "iPhone sports schedules, live scores, provider channel matching, and KSPlayer/AVKit playback. Bring your own provider subscription. Sign with your own certificate in FlareStore."
+description = "iPhone and iPad sports schedules, live scores, provider channel matching, and KSPlayer/AVKit playback. Bring your own provider subscription. Sign with your own certificate in FlareStore."
 entry = {"version": version, "buildVersion": build, "date": date,
          "downloadURL": f"{release_url}/GameDay.ipa", "size": ipa.stat().st_size,
          "minOSVersion": info.get("MinimumOSVersion", "17.0"),
          "localizedDescription": "See the GitHub release notes for changes."}
 source = {"name": "GameDay", "identifier": "net.inspectah.gameday.source",
-          "sourceURL": source_url, "subtitle": "GameDay for iPhone",
+          "sourceURL": source_url, "subtitle": "GameDay for iPhone and iPad",
           "website": f"https://github.com/{args.repository}", "tintColor": "B99AF7",
           "iconURL": f"{release_url}/icon.png", "apps": [{
               "name": "GameDay", "bundleIdentifier": info["CFBundleIdentifier"],

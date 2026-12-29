@@ -515,8 +515,22 @@ final class AppModel: ObservableObject {
         return true
     }
 
+#if DEBUG
+    /// `--gameday-demo-stream=<url>` overrides feed URLs while demo data is loaded.
+    private static let demoStreamURL: URL? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--gameday-demo") else { return nil }
+        let prefix = "--gameday-demo-stream="
+        return arguments.first { $0.hasPrefix(prefix) }
+            .flatMap { URL(string: String($0.dropFirst(prefix.count))) }
+    }()
+#endif
+
     func streamURL(for channel: LiveChannel) -> URL? {
-        credentials?.liveStreamURL(streamID: channel.streamID, extension: channel.containerExtension)
+#if DEBUG
+        if let demoStreamURL = Self.demoStreamURL { return demoStreamURL }
+#endif
+        return credentials?.liveStreamURL(streamID: channel.streamID, extension: channel.containerExtension)
     }
 
     func categoryName(for channel: LiveChannel) -> String {

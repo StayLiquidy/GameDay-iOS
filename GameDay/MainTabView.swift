@@ -423,7 +423,7 @@ struct SettingsView: View {
                 NavigationLink { TVGuideSettingsView() } label: { SettingsRow(icon: "calendar", title: "TV Guide", detail: model.guideSummary) }
             }
             Section {
-                Text("GameDay · Provider credentials are stored only in this iPhone's Keychain and are never sent to score sources.")
+                Text("GameDay · Provider credentials are stored only in this \(DeviceKind.name)'s Keychain and are never sent to score sources.")
                 Text(versionLabel)
             }
             .font(.caption)

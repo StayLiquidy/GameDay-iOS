@@ -69,7 +69,7 @@ struct ConnectionView: View {
                     }
                     Button("Connect Provider") { showForm = true }.buttonStyle(PrimaryButtonStyle())
                 }
-                Label("Credentials are stored in this iPhone’s Keychain", systemImage: "lock.fill")
+                Label("Credentials are stored in this \(DeviceKind.name)’s Keychain", systemImage: "lock.fill")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(24)
