@@ -133,11 +133,30 @@ private struct KSPlayerSurface: UIViewRepresentable {
     }
 }
 
-/// A clear view that claims the touches in its frame, so the player under it
-/// does not also read them as "show or hide the controls".
-private struct TouchShield: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView { UIView() }
-    func updateUIView(_ view: UIView, context: Context) {}
+/// Puts SwiftUI buttons in a UIKit layer of their own above the player. Drawn
+/// straight over it on iPad, their touches go to KSPlayer's tap recognizer and
+/// only hide the controls.
+private struct OwnTouchLayer<Content: View>: UIViewControllerRepresentable {
+    let isEnabled: Bool
+    let content: Content
+
+    func makeUIViewController(context: Context) -> UIHostingController<Content> {
+        let controller = UIHostingController(rootView: content)
+        controller.safeAreaRegions = []
+        controller.view.backgroundColor = .clear
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIHostingController<Content>, context: Context) {
+        controller.rootView = content
+        controller.view.isUserInteractionEnabled = isEnabled
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize, uiViewController: UIHostingController<Content>, context: Context
+    ) -> CGSize? {
+        uiViewController.sizeThatFits(in: UIView.layoutFittingExpandedSize)
+    }
 }
 
 private struct GameDayPlayerSurface: View {
@@ -192,45 +211,12 @@ private struct GameDayPlayerSurface: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             }
 
-            HStack(spacing: 10) {
-                if engine == .ksPlayer, isFullscreen {
-                    Button { fillVideo.toggle() } label: {
-                        Image(systemName: fillVideo ? "rectangle.inset.filled" : "rectangle.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 38, height: 38)
-                            .background(.black.opacity(0.62), in: Circle())
-                    }
-                    .accessibilityLabel(fillVideo ? "Fit video to screen" : "Fill screen with video")
-                }
-                if engine == .ksPlayer {
-                    Button { pipCommand += 1 } label: {
-                        Image(systemName: "pip.enter")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 38, height: 38)
-                            .background(.black.opacity(0.62), in: Circle())
-                    }
-                    .accessibilityLabel("Start Picture in Picture")
-                }
-                Button(action: toggleFullscreen) {
-                    Image(systemName: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 38, height: 38)
-                        .background(.black.opacity(0.62), in: Circle())
-                }
-                .accessibilityLabel(isFullscreen ? "Exit full screen" : "Enter full screen")
-            }
-            .buttonStyle(.plain)
-            // On iPad KSPlayer's own tap recognizer takes these touches unless a
-            // view of GameDay's sits between the buttons and the player.
-            .background { if DeviceKind.isPad && controlsVisible { TouchShield() } }
-            .padding(12)
-            .zIndex(10)
-            .opacity(controlsVisible ? 1 : 0)
-            .allowsHitTesting(controlsVisible)
-            .animation(.easeInOut(duration: 0.25), value: controlsVisible)
+            controlLayer
+                .padding(12)
+                .zIndex(10)
+                .opacity(controlsVisible ? 1 : 0)
+                .allowsHitTesting(controlsVisible)
+                .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         }
         .onAppear {
             guard engine == .avKit else { return }
@@ -244,6 +230,48 @@ private struct GameDayPlayerSurface: View {
             nativePlayer?.replaceCurrentItem(with: nil)
             nativePlayer = nil
         }
+    }
+
+    @ViewBuilder private var controlLayer: some View {
+        if DeviceKind.isPad {
+            OwnTouchLayer(isEnabled: controlsVisible, content: controlRow)
+        } else {
+            controlRow
+        }
+    }
+
+    private var controlRow: some View {
+        HStack(spacing: 10) {
+            if engine == .ksPlayer, isFullscreen {
+                Button { fillVideo.toggle() } label: {
+                    Image(systemName: fillVideo ? "rectangle.inset.filled" : "rectangle.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(.black.opacity(0.62), in: Circle())
+                }
+                .accessibilityLabel(fillVideo ? "Fit video to screen" : "Fill screen with video")
+            }
+            if engine == .ksPlayer {
+                Button { pipCommand += 1 } label: {
+                    Image(systemName: "pip.enter")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(.black.opacity(0.62), in: Circle())
+                }
+                .accessibilityLabel("Start Picture in Picture")
+            }
+            Button(action: toggleFullscreen) {
+                Image(systemName: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(.black.opacity(0.62), in: Circle())
+            }
+            .accessibilityLabel(isFullscreen ? "Exit full screen" : "Enter full screen")
+        }
+        .buttonStyle(.plain)
     }
 }
 
