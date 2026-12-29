@@ -158,7 +158,14 @@ struct FindGamesView: View {
 #endif
         }
         .navigationTitle("Find a Game")
-        .searchable(text: $search, prompt: "Teams, leagues, channels")
+        // The iPad's tab bar already takes the top row; a large title under it
+        // would push the first game far down the narrow pane.
+        .navigationBarTitleDisplayMode(pad == nil ? .automatic : .inline)
+        .searchable(
+            text: $search,
+            placement: pad == nil ? .automatic : .navigationBarDrawer(displayMode: .always),
+            prompt: "Teams, leagues, channels"
+        )
         .refreshable {
             async let schedules: Void = model.refreshSchedules(force: true)
             async let catalog: Void = model.refreshCatalog(force: true)
