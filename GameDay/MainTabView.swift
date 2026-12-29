@@ -139,6 +139,7 @@ struct FindGamesView: View {
                             }
                         }
                     }
+                    .listRowBackground(GameDayTheme.background)
                 }
             }
             .listStyle(.plain)
@@ -201,7 +202,6 @@ struct FindGamesView: View {
             choiceRow(.channel(channel), in: pad) { ChannelRow(channel: channel) }
         } else {
             NavigationLink(value: channel) { ChannelRow(channel: channel) }
-                .listRowBackground(GameDayTheme.background)
         }
     }
 
